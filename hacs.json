@@ -1,8 +1,6 @@
 {
   "name": "Victron Smart ESS",
   "content_in_root": false,
-  "zip_release": true,
-  "filename": "victron_smart_ess.zip",
   "render_readme": true,
   "homeassistant": "2026.1.0"
 }

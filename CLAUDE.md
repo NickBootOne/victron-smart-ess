@@ -115,6 +115,16 @@ Rules:
    flag, or `gh release create` with the ZIP produced by `scripts/package.py`.
    Releases not yet validated on a real installation are marked *pre-release*.
 
+## HACS distribution
+
+- `hacs.json` deliberately has **no** `zip_release`: HACS downloads
+  `custom_components/victron_smart_ess/` straight from the tag or, when only pre-releases
+  exist, from the default branch. With `zip_release` HACS fails on commit installs,
+  because a commit has no release ZIP.
+- The ZIP attached to each release is for manual installation only.
+- Therefore `main` must always be installable: the built card bundle is committed and CI
+  checks that it is up to date.
+
 ## Release notes (shown in the Home Assistant update dialog)
 
 HACS shows the GitHub release body when an update is available, so every release must

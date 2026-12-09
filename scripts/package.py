@@ -1,4 +1,4 @@
-"""Build the release ZIP (victron_smart_ess.zip) for HACS zip_release / manual install.
+"""Build the release ZIP (victron_smart_ess.zip) for manual installation.
 
 Usage: python scripts/package.py [output_dir]
 The ZIP contains the contents of custom_components/victron_smart_ess at its root.
