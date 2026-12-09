@@ -9,6 +9,7 @@ pytest.importorskip("fcntl", reason="Home Assistant test harness needs a POSIX s
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.victron_smart_ess.const import DOMAIN
@@ -34,7 +35,15 @@ async def setup_entry(hass: HomeAssistant, confirmed: bool = True, title: str = 
 
 
 @pytest.fixture
-def writes(hass: HomeAssistant):
+async def writes(hass: HomeAssistant):
+    """Record number.set_value calls.
+
+    The real ``number`` component must be loaded first: setting up our number platform
+    would otherwise load it later and replace the mock with the real entity service, so
+    writes to the (non-existent) GX entity would silently go unrecorded.
+    """
+    assert await async_setup_component(hass, "number", {})
+    await hass.async_block_till_done()
     return async_mock_service(hass, "number", "set_value")
 
 
@@ -80,6 +89,11 @@ async def test_simulation_never_writes_even_when_forced(
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert writes == []
+    # sanity check: the mock really records calls, so the assertion above is meaningful
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": RAM, "value": 1}, blocking=True
+    )
+    assert len(writes) == 1
 
 
 async def test_turning_off_simulation_requires_confirmed_limits(
