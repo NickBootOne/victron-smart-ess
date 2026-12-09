@@ -12,6 +12,9 @@ import {
   aggregateHistory,
   fmtDateTime,
   fmtEuro,
+  fmtLongDate,
+  fmtPeriodKey,
+  fmtQuarters,
   limitRows,
   fmtNumber,
   fmtPower,
@@ -43,6 +46,7 @@ export class VictronSmartEssCard extends LitElement {
     _error: { state: true },
     _message: { state: true },
     _period: { state: true },
+    _width: { state: true },
   };
 
   hass?: HomeAssistant;
@@ -54,6 +58,8 @@ export class VictronSmartEssCard extends LitElement {
   private _error: string | null = null;
   private _message: string | null = null;
   private _period: Period = "day";
+  private _width = 0;
+  private _resize?: ResizeObserver;
   private _unsub?: Promise<() => void>;
   private _subscribedEntry?: string;
 
@@ -96,11 +102,40 @@ export class VictronSmartEssCard extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this._resubscribe();
+    if (typeof ResizeObserver !== "undefined") {
+      this._resize ??= new ResizeObserver((entries) => {
+        const w = Math.round(entries[0]?.contentRect.width ?? 0);
+        if (Math.abs(w - this._width) >= 4) this._width = w;
+      });
+      this._resize.observe(this);
+    }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._unsubscribe();
+    this._resize?.disconnect();
+  }
+
+  /** Text for a price basis code (e.g. "netting", "provider_return"). */
+  private _basis(value: string | null | undefined): string {
+    if (!value) return "–";
+    const key = `basis.${value}`;
+    const text = this.tr(key);
+    if (text !== key) return text;
+    return OPTION_LABELS[value]?.[this.uiLang] ?? value;
+  }
+
+  /** Netting / sell-price explanation shown above the planning chart. */
+  private _sellNote(d: Snapshot): string | null {
+    const netting = !!getSetting(d.settings, "tariff.netting_enabled");
+    const end = String(getSetting(d.settings, "tariff.netting_end") ?? "");
+    const model = this._basis(String(getSetting(d.settings, "tariff.sell_model") ?? ""));
+    const today = d.plan?.days?.[0]?.date ?? "";
+    if (netting && end && (!today || today < end)) {
+      return this.tr("note.netting").replaceAll("{date}", fmtLongDate(end, this.loc)).replace("{model}", model);
+    }
+    return this.tr("note.sell_model").replace("{model}", this._basis(d.prices?.sell_basis ?? null));
   }
 
   protected override updated(changed: PropertyValues): void {
@@ -318,6 +353,7 @@ export class VictronSmartEssCard extends LitElement {
     const dayIndex = this._day === "tomorrow" ? 1 : 0;
     const summary = this._day === "both" ? null : plan.days[dayIndex];
     const selected = plan.slots.find((s) => slotKey(s.start) === this._selected) ?? null;
+    const sellNote = this._sellNote(d);
     return html`
       <div class="segmented">
         ${(["today", "tomorrow", "both"] as const).map(
@@ -325,6 +361,7 @@ export class VictronSmartEssCard extends LitElement {
         )}
       </div>
       ${!plan.tomorrow_available ? html`<div class="note">${this.tr("tomorrow_unavailable")}</div>` : nothing}
+      ${sellNote ? html`<div class="note info">${sellNote}</div>` : nothing}
       ${slots.length
         ? html`<div class="chart-wrap">
             ${renderChart({
@@ -335,6 +372,7 @@ export class VictronSmartEssCard extends LitElement {
               executed: d.executed ?? {},
               socForecast: plan.soc_forecast,
               loc: this.loc,
+              width: Math.max((this._width || 400) - 32, 240),
               onSelect: (s) => (this._selected = slotKey(s.start)),
             })}
           </div>
@@ -346,18 +384,26 @@ export class VictronSmartEssCard extends LitElement {
             <span><i class="sw exec"></i>${this.tr("label.executed")}</span>
           </div>`
         : html`<div class="muted pad">${this.tr("tomorrow_unavailable")}</div>`}
-      ${summary
-        ? html`<div class="grid stats">
-            ${this._metric(this.tr("label.avg_buy"), fmtPrice(summary.avg_buy, this.loc))}
-            ${this._metric(this.tr("label.avg_sell"), fmtPrice(summary.avg_sell, this.loc))}
-            ${this._metric(this.tr("label.min"), fmtPrice(summary.min_buy, this.loc))}
-            ${this._metric(this.tr("label.max"), fmtPrice(summary.max_sell, this.loc))}
-            ${this._metric(this.tr("label.charge_time"), `${(summary.charge_quarters * 15) / 60} h`, "charge")}
-            ${this._metric(this.tr("label.sell_time"), `${(summary.sell_quarters * 15) / 60} h`, "sell")}
-            ${this._metric(this.tr("label.margin"), summary.expected_margin_eur === null ? "–" : `€ ${summary.expected_margin_eur.toFixed(2)}`)}
-          </div>`
-        : nothing}
       ${selected ? this._renderSlotDetail(d, selected) : nothing}
+      ${summary
+        ? html`<section>
+            <h3>${this.tr("section.day_prices")}</h3>
+            <div class="grid flow">
+              ${this._metric(this.tr("label.avg_buy"), fmtPrice(summary.avg_buy, this.loc))}
+              ${this._metric(this.tr("label.avg_sell"), fmtPrice(summary.avg_sell, this.loc))}
+              ${this._metric(this.tr("label.min"), fmtPrice(summary.min_buy, this.loc))}
+              ${this._metric(this.tr("label.max"), fmtPrice(summary.max_sell, this.loc))}
+            </div>
+          </section>
+          <section>
+            <h3>${this.tr("section.day_plan")}</h3>
+            <div class="grid flow">
+              ${this._metric(this.tr("label.charge_time"), fmtQuarters(summary.charge_quarters, this.loc), "charge")}
+              ${this._metric(this.tr("label.sell_time"), fmtQuarters(summary.sell_quarters, this.loc), "sell")}
+              ${this._metric(this.tr("label.margin_plan"), fmtEuro(summary.expected_margin_eur, this.loc))}
+            </div>
+          </section>`
+        : nothing}
       ${plan.notes.filter((n) => n !== "tomorrow_prices_unavailable").map((n) => html`<div class="note">${code(lang, n)}</div>`)}
     `;
   }
@@ -377,7 +423,7 @@ export class VictronSmartEssCard extends LitElement {
           ${this._metric(this.tr("label.buy"), fmtPrice(s.buy, this.loc))}
           ${this._metric(this.tr("label.sell"), fmtPrice(s.sell, this.loc))}
           ${this._metric(this.tr("label.power"), fmtPower(s.power_w, this.loc))}
-          ${this._metric(this.tr("label.margin"), s.margin === null ? "–" : `${fmtPrice(s.margin, this.loc)}/kWh`)}
+          ${this._metric(this.tr("label.margin_kwh"), s.margin === null ? "–" : fmtPrice(s.margin, this.loc))}
         </div>
         ${s.reasons.length ? html`<div><span class="muted">${this.tr("label.why")}:</span> ${s.reasons.map((r) => code(lang, r)).join(", ")}</div>` : nothing}
         ${s.rejected.length ? html`<div class="warn"><span class="muted">${this.tr("label.blocked_by")}:</span> ${s.rejected.map((r) => code(lang, r)).join(", ")}</div>` : nothing}
@@ -400,7 +446,7 @@ export class VictronSmartEssCard extends LitElement {
     const onChange = (raw: any) => this._ws("update_settings", { changes: changePayload(field, raw) });
     let input: TemplateResult;
     if (field.type === "boolean") {
-      input = html`<input type="checkbox" .checked=${!!value} ?disabled=${!admin} @change=${(e: Event) => onChange((e.target as HTMLInputElement).checked)} />`;
+      input = html`<input type="checkbox" class="switch" role="switch" .checked=${!!value} ?disabled=${!admin} @change=${(e: Event) => onChange((e.target as HTMLInputElement).checked)} />`;
     } else if (field.type === "select") {
       input = html`<select ?disabled=${!admin} @change=${(e: Event) => onChange((e.target as HTMLSelectElement).value)}>
         ${(field.options ?? []).map((o) => html`<option value=${o} ?selected=${o === value}>${OPTION_LABELS[o]?.[lang] ?? o}</option>`)}
@@ -411,7 +457,7 @@ export class VictronSmartEssCard extends LitElement {
       input = html`<span class="num"><input type="number" .value=${String(value ?? "")} min=${field.min ?? ""} max=${field.max ?? ""} step=${field.step ?? "any"} ?disabled=${!admin}
           @change=${(e: Event) => onChange((e.target as HTMLInputElement).value)} />${field.unit ? html`<span class="unit">${field.unit}</span>` : nothing}</span>`;
     }
-    return html`<div class="field"><div><div class="flabel">${field.label[lang]}</div><div class="fhelp">${field.help[lang]}</div></div>${input}</div>`;
+    return html`<div class="field"><div class="flabel">${field.label[lang]}</div><div class="finput">${input}</div><div class="fhelp">${field.help[lang]}</div></div>`;
   }
 
   private _renderSettings(d: Snapshot): TemplateResult {
@@ -430,9 +476,8 @@ export class VictronSmartEssCard extends LitElement {
           ${g === "strategy" ? this._renderWindows(windows, admin) : nothing}
           ${g === "notifications"
             ? NOTIFY_EVENTS.map(
-                (ev) => html`<label class="toggle"><input type="checkbox" .checked=${!!d.settings.notify_events?.[ev.key]} ?disabled=${!admin}
-                  @change=${(e: Event) => this._ws("update_settings", { changes: { notify_events: { ...d.settings.notify_events, [ev.key]: (e.target as HTMLInputElement).checked } } })} />
-                  <span>${ev[lang]}</span></label>`,
+                (ev) => html`<label class="switch-row"><span>${ev[lang]}</span><input type="checkbox" class="switch" role="switch" .checked=${!!d.settings.notify_events?.[ev.key]} ?disabled=${!admin}
+                  @change=${(e: Event) => this._ws("update_settings", { changes: { notify_events: { ...d.settings.notify_events, [ev.key]: (e.target as HTMLInputElement).checked } } })} /></label>`,
               )
             : nothing}
         </details>`,
@@ -489,72 +534,134 @@ export class VictronSmartEssCard extends LitElement {
   private _renderHistory(d: Snapshot): TemplateResult {
     const rows = aggregateHistory(d.history?.days ?? {}, this._period).slice(-14).reverse();
     const capacity = d.limits.battery_capacity_kwh || 0;
-    const measured = ["grid_import_kwh", "grid_export_kwh", "battery_charged_kwh", "battery_discharged_kwh"];
-    const calculated = ["import_cost_eur", "export_revenue_eur"];
+    const cols: { key: string; label: string; unit: string; digits: number; kind: "measured" | "calc" }[] = [
+      { key: "grid_import_kwh", label: "hist.import", unit: "kWh", digits: 1, kind: "measured" },
+      { key: "grid_export_kwh", label: "hist.export", unit: "kWh", digits: 1, kind: "measured" },
+      { key: "battery_charged_kwh", label: "hist.charged", unit: "kWh", digits: 1, kind: "measured" },
+      { key: "battery_discharged_kwh", label: "hist.discharged", unit: "kWh", digits: 1, kind: "measured" },
+      { key: "import_cost_eur", label: "hist.cost", unit: "€", digits: 2, kind: "calc" },
+      { key: "export_revenue_eur", label: "hist.revenue", unit: "€", digits: 2, kind: "calc" },
+    ];
+    const latest = rows[0];
+    const cycles = (v: Record<string, number>) => (capacity ? fmtNumber((v.battery_discharged_kwh ?? 0) / capacity, 2, "", this.loc) : "–");
     return html`
       <div class="segmented">
         ${(["day", "week", "month", "year"] as Period[]).map(
           (p) => html`<button class=${this._period === p ? "active" : ""} @click=${() => (this._period = p)}>${this.tr(`period.${p}`)}</button>`,
         )}
       </div>
-      <div class="note">${this.tr("history.note")}</div>
       ${rows.length
-        ? html`<div class="table-wrap"><table>
-            <thead>
-              <tr><th></th>${measured.map((f) => html`<th class="measured">${this.tr(`field.${f}`)}</th>`)}
-              ${calculated.map((f) => html`<th class="calc">${this.tr(`field.${f}`)}</th>`)}
-              <th class="calc">${this.tr("field.cycles")}</th></tr>
-            </thead>
-            <tbody>
-              ${rows.map(
-                (row) => html`<tr><td>${row.key}</td>
-                  ${measured.map((f) => html`<td>${fmtNumber(row.values[f], 1, "", this.loc)}</td>`)}
-                  ${calculated.map((f) => html`<td>${fmtNumber(row.values[f], 2, "", this.loc)}</td>`)}
-                  <td>${capacity ? fmtNumber((row.values.battery_discharged_kwh ?? 0) / capacity, 2, "", this.loc) : "–"}</td></tr>`,
-              )}
-            </tbody></table></div>
-          <div class="legend"><span><i class="sw measured"></i>${this.tr("history.measured")}</span><span><i class="sw calc"></i>${this.tr("history.calculated")}</span></div>`
+        ? html`<section>
+              <h3>${fmtPeriodKey(latest.key, this._period, this.loc)}</h3>
+              <div class="grid flow">
+                ${cols.map((c) =>
+                  this._metric(
+                    `${this.tr(c.label)}`,
+                    c.unit === "€" ? fmtEuro(latest.values[c.key] ?? 0, this.loc) : fmtNumber(latest.values[c.key] ?? 0, c.digits, c.unit, this.loc),
+                    c.kind,
+                  ),
+                )}
+                ${this._metric(this.tr("hist.cycles"), cycles(latest.values), "calc")}
+              </div>
+            </section>
+            <div class="table-wrap"><table class="history">
+              <thead>
+                <tr><th class="sticky">${this.tr("hist.period")}</th>
+                  ${cols.map((c) => html`<th class=${c.kind}>${this.tr(c.label)}<span class="unit">${c.unit}</span></th>`)}
+                  <th class="calc">${this.tr("hist.cycles")}</th></tr>
+              </thead>
+              <tbody>
+                ${rows.map(
+                  (row) => html`<tr><td class="sticky">${fmtPeriodKey(row.key, this._period, this.loc)}</td>
+                    ${cols.map((c) => html`<td>${fmtNumber(row.values[c.key], c.digits, "", this.loc)}</td>`)}
+                    <td>${cycles(row.values)}</td></tr>`,
+                )}
+              </tbody></table></div>
+            <div class="legend"><span><i class="sw measured"></i>${this.tr("history.measured")}</span><span><i class="sw calc"></i>${this.tr("history.calculated")}</span></div>`
         : html`<div class="muted pad">${this.tr("history.empty")}</div>`}
+      <div class="note info">${this.tr("history.note")}</div>
     `;
   }
 
   // ------------------------------------------------------------ diagnostics
+  private _row(label: string, value: string | TemplateResult, cls = ""): TemplateResult {
+    return html`<div class="row-line ${cls}"><span class="muted">${label}</span><span class="rv">${value}</span></div>`;
+  }
+
   private _renderDiagnostics(d: Snapshot): TemplateResult {
     const lang = this.uiLang;
     const a = d.actuator ?? {};
+    const dec = d.decision;
     const copy = async () => {
       await navigator.clipboard?.writeText(JSON.stringify(d, null, 2));
       this._message = this.tr("diag.copied");
     };
+    const issues = d.safety?.issues ?? [];
+    const failures = Number(a.write_failures ?? 0);
+    const mismatches = Number(a.readback_mismatches ?? 0);
+    const lastError = a.last_error ?? d.last_error;
+    const human = (role: string) => role.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
     return html`
-      <div class="grid">
-        ${this._metric(this.tr("diag.version"), `${d.version} · card ${VERSION}`)}
-        ${this._metric(this.tr("diag.method"), d.control_method)}
-        ${this._metric(this.tr("diag.desired"), fmtPower(a.desired_w, this.loc))}
-        ${this._metric(this.tr("diag.written"), fmtPower(a.written_w, this.loc))}
-        ${this._metric(this.tr("diag.readback"), fmtPower(a.readback_w, this.loc))}
-        ${this._metric(this.tr("diag.failures"), String(a.write_failures ?? 0))}
-        ${this._metric(this.tr("diag.mismatches"), String(a.readback_mismatches ?? 0))}
-        ${this._metric(this.tr("diag.dess"), d.readings?.dess_state ?? "–")}
-        ${this._metric(this.tr("diag.last_error"), a.last_error ?? d.last_error ?? this.tr("diag.none"))}
-      </div>
-      <h4>${this.tr("diag.decision")}</h4>
-      <div class="mono">${d.decision ? `${d.decision.action} · ${code(lang, d.decision.reason)} · ${d.decision.controller} · ${d.decision.setpoint_w ?? "–"} W` : "–"}</div>
-      <h4>${this.tr("diag.issues")}</h4>
-      ${(d.safety?.issues ?? []).length
-        ? html`<ul>${d.safety!.issues.map((i) => html`<li class=${i.severity}>${code(lang, i.code)} ${i.detail ? html`<span class="muted">(${i.detail})</span>` : nothing} – ${i.severity}</li>`)}</ul>`
-        : html`<div class="muted">${this.tr("diag.none")}</div>`}
-      <h4>${this.tr("diag.prices")}</h4>
-      <div class="mono">${d.provider} · ${d.prices?.entity_id} · ${d.prices?.count ?? 0} quarters · ${d.prices?.buy_basis ?? "–"} / ${d.prices?.sell_basis ?? "–"}
-        ${(d.prices?.errors ?? []).length ? html`<br />⚠ ${(d.prices!.errors as string[]).join(", ")}` : nothing}</div>
-      <h4>${this.tr("diag.entities")}</h4>
-      <div class="table-wrap"><table>
-        <tbody>
+      <section>
+        <h3>${this.tr("diag.actuator")}</h3>
+        <div class="rows">
+          ${this._row(this.tr("diag.version"), d.version === VERSION ? d.version : `${d.version} · ${this.tr("diag.card")} ${VERSION}`)}
+          ${this._row(this.tr("diag.method"), this.tr(`method.${d.control_method}`) === `method.${d.control_method}` ? d.control_method : this.tr(`method.${d.control_method}`))}
+          ${this._row(this.tr("diag.desired"), fmtPower(a.desired_w, this.loc))}
+          ${this._row(this.tr("diag.written"), fmtPower(a.written_w, this.loc))}
+          ${this._row(this.tr("diag.readback"), fmtPower(a.readback_w, this.loc))}
+          ${this._row(this.tr("diag.failures"), String(failures), failures ? "bad" : "")}
+          ${this._row(this.tr("diag.mismatches"), String(mismatches), mismatches ? "bad" : "")}
+          ${this._row(this.tr("diag.dess"), d.readings?.dess_state ?? "–")}
+          ${this._row(this.tr("diag.last_error"), lastError ?? this.tr("diag.none"), lastError ? "bad" : "")}
+        </div>
+      </section>
+
+      <section>
+        <h3>${this.tr("diag.decision")}</h3>
+        <div class="rows">
+          ${dec
+            ? html`${this._row(this.tr("diag.action"), this.tr(`action.${dec.action}`))}
+              ${this._row(this.tr("label.reason"), code(lang, dec.reason))}
+              ${this._row(this.tr("label.controller"), this.tr(`controller.${dec.controller}`))}
+              ${this._row(this.tr("label.setpoint"), fmtPower(dec.setpoint_w ?? null, this.loc))}`
+            : html`<div class="muted">–</div>`}
+        </div>
+      </section>
+
+      <section>
+        <h3>${this.tr("diag.issues")}</h3>
+        ${issues.length
+          ? html`<div class="rows">${issues.map(
+              (i) => html`<div class="row-line issue ${i.severity}"><span>${code(lang, i.code)}${i.detail ? html` <span class="muted">(${i.detail})</span>` : nothing}</span>
+                <span class="state ${i.severity === "warning" ? "warn" : "bad"}">${i.severity === "warning" ? this.tr("status.warning") : i.severity === "block_trading" ? this.tr("status.trading_blocked") : this.tr("status.blocked")}</span></div>`,
+            )}</div>`
+          : html`<div class="chips"><span class="state good">${this.tr("diag.none")}</span></div>`}
+      </section>
+
+      <section>
+        <h3>${this.tr("diag.prices")}</h3>
+        <div class="rows">
+          ${this._row(this.tr("diag.provider"), d.provider ?? "–")}
+          ${this._row(this.tr("diag.price_entity"), html`<span class="mono">${d.prices?.entity_id ?? "–"}</span>`, "stack")}
+          ${this._row(this.tr("diag.quarters"), String(d.prices?.count ?? 0))}
+          ${this._row(this.tr("diag.buy_basis"), this._basis(d.prices?.buy_basis))}
+          ${this._row(this.tr("diag.sell_basis"), this._basis(d.prices?.sell_basis))}
+          ${(d.prices?.errors ?? []).length ? this._row("⚠", (d.prices!.errors as string[]).map((e) => code(lang, e)).join(", "), "bad") : nothing}
+        </div>
+      </section>
+
+      <section>
+        <h3>${this.tr("diag.entities")}</h3>
+        <div class="rows">
           ${d.entities.map(
-            (e) => html`<tr class=${e.available ? "" : "bad"}><td>${e.role}</td><td class="mono">${e.entity_id}</td>
-              <td>${e.state ?? "–"} ${e.unit ?? ""}</td><td>${e.age_s === null ? "–" : `${e.age_s}s`}</td></tr>`,
+            (e) => html`<div class="entity ${e.available ? "" : "bad"}">
+              <div class="ename"><span>${human(e.role)}</span><span class="mono muted">${e.entity_id}</span></div>
+              <div class="evalue"><span>${e.state ?? "–"}${e.available && e.unit ? ` ${e.unit}` : ""}</span><span class="muted small">${e.age_s === null ? "–" : `${e.age_s} s`}</span></div>
+            </div>`,
           )}
-        </tbody></table></div>
+        </div>
+      </section>
       <div class="actions"><button @click=${copy}>${this.tr("diag.copy")}</button></div>
       <div class="muted small">${this.tr("diag.download_hint")}</div>
     `;
@@ -579,8 +686,9 @@ export class VictronSmartEssCard extends LitElement {
     .title { font-size: 1.15em; font-weight: 500; }
     .badge { font-size: 0.75em; padding: 2px 8px; border-radius: 10px; }
     .badge.sim { background: color-mix(in srgb, var(--info-color, #1e88e5) 18%, transparent); color: var(--info-color, #1e88e5); }
-    .tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--divider-color); overflow-x: auto; }
-    .tabs button { background: none; border: none; padding: 10px 10px 8px; color: var(--secondary-text-color); cursor: pointer; border-bottom: 2px solid transparent; font: inherit; white-space: nowrap; }
+    .tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--divider-color); overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tabs button { flex: 1 0 auto; background: none; border: none; padding: 10px 6px 8px; color: var(--secondary-text-color); cursor: pointer; border-bottom: 2px solid transparent; font: inherit; white-space: nowrap; }
     .tabs button.active { background: none; border-radius: 0; color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
     .tabs button:not(.active):hover { color: var(--primary-text-color); }
     .body { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -640,8 +748,9 @@ export class VictronSmartEssCard extends LitElement {
     .toggles { display: flex; flex-wrap: wrap; gap: 4px 16px; }
     .toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
     .note { font-size: 0.85em; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--vse-blocked) 16%, transparent); }
-    .chart-wrap { width: 100%; overflow-x: auto; }
-    .chart { width: 100%; min-width: 480px; height: 220px; display: block; }
+    .note.info { background: var(--secondary-background-color); color: var(--secondary-text-color); }
+    .chart-wrap { width: 100%; overflow: hidden; }
+    .chart { display: block; max-width: 100%; }
     .chart .grid { stroke: var(--divider-color); stroke-width: 0.5; }
     .chart .grid.zero { stroke: var(--secondary-text-color); stroke-width: 1; }
     .chart .tick { font-size: 9px; fill: var(--secondary-text-color); }
@@ -667,10 +776,17 @@ export class VictronSmartEssCard extends LitElement {
     .pill.charge { background: color-mix(in srgb, var(--vse-charge) 20%, transparent); }
     .pill.sell { background: color-mix(in srgb, var(--vse-sell) 20%, transparent); }
     .warn { color: var(--vse-sell); }
-    details.group { border: 1px solid var(--divider-color); border-radius: var(--vse-radius); padding: 4px 10px; }
-    details.group summary { cursor: pointer; font-weight: 500; padding: 6px 0; }
-    .field { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--divider-color); }
-    .field.col { flex-direction: column; align-items: stretch; }
+    details.group { border: 1px solid var(--divider-color); border-radius: var(--vse-radius); padding: 0 12px; }
+    details.group[open] { padding-bottom: 6px; }
+    details.group summary { cursor: pointer; font-weight: 500; padding: 10px 0; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    details.group summary::-webkit-details-marker { display: none; }
+    details.group summary::after { content: "›"; font-size: 1.3em; line-height: 1; color: var(--secondary-text-color); transition: transform 0.2s; }
+    details.group[open] summary::after { transform: rotate(90deg); }
+    .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 8px 0; border-top: 1px solid var(--divider-color); }
+    .field .fhelp { grid-column: 1 / -1; }
+    .finput { justify-self: end; max-width: 60vw; }
+    .finput select { max-width: 190px; }
+    .field.col { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
     .flabel { font-size: 0.95em; }
     .fhelp { font-size: 0.78em; color: var(--secondary-text-color); }
     .num { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -681,6 +797,21 @@ export class VictronSmartEssCard extends LitElement {
     .table-wrap { overflow-x: auto; }
     table { border-collapse: collapse; width: 100%; font-size: 0.85em; }
     th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--divider-color); }
+    table.history th, table.history td { text-align: right; white-space: nowrap; }
+    table.history th { font-weight: 500; vertical-align: bottom; }
+    table.history th .unit { display: block; font-weight: 400; }
+    table.history .sticky { text-align: left; position: sticky; left: 0; background: var(--ha-card-background, var(--card-background-color)); }
+    .rows { display: flex; flex-direction: column; }
+    .rows > * + * { border-top: 1px solid var(--divider-color); }
+    .rv { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+    .row-line.stack { flex-direction: column; gap: 2px; }
+    .row-line.stack .rv { text-align: left; font-size: 0.85em; }
+    .row-line.bad .rv { color: var(--error-color, #c62828); }
+    .entity { display: flex; justify-content: space-between; gap: 12px; padding: 6px 2px; font-size: 0.92em; }
+    .ename, .evalue { display: flex; flex-direction: column; min-width: 0; }
+    .ename .mono { font-size: 0.75em; overflow-wrap: anywhere; }
+    .evalue { text-align: right; white-space: nowrap; }
+    .entity.bad .evalue span:first-child, .entity.bad .ename span:first-child { color: var(--error-color, #c62828); }
     th.measured { border-top: 3px solid var(--vse-charge); } th.calc { border-top: 3px solid var(--vse-soc); }
     tr.bad td { color: var(--error-color, #c62828); }
     .mono { font-family: var(--code-font-family, monospace); font-size: 0.85em; word-break: break-all; }

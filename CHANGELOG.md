@@ -4,6 +4,27 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.06
+
+### Summary
+EN: Tidier Planning, Settings, History and Diagnostics tabs, and a clear explanation of the sell price before and after the end of netting in 2027.
+NL: Overzichtelijkere tabbladen Planning, Instellingen, Historie en Diagnose, en een duidelijke uitleg van de terugleverprijs voor en na het einde van de saldering in 2027.
+
+### Highlights
+- 📈 The planning chart now fits your screen: no sideways scrolling and no stretched text.
+- 💶 A note explains the sell price: equal to the buy price while netting is active, and the provider's feed-in price from 1 January 2027.
+
+### Changed
+- 📊 Planning: day figures are grouped into Prices and Plan; durations read as "3 h 15 min".
+- ⚙️ Settings: tidier fields with the help text below, switches instead of checkboxes, and clearer group headers.
+- 📅 History: the latest period as tiles, readable dates ("Wed 9 Dec"), short column headers and a fixed period column.
+- 🩺 Diagnostics: clear lists instead of tiles and code text; control method and price basis in plain language.
+
+### Fixed
+- The expected margin in Planning used a decimal point regardless of your number format.
+- The margin of a single quarter was labelled "Expected margin today"; it is now "Margin per kWh".
+- The tab bar no longer shows a scrollbar on desktop browsers.
+
 ## 2026.12.05
 
 ### Summary

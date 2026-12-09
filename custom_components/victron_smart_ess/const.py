@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "victron_smart_ess"
 NAME: Final = "Victron Smart ESS"
-VERSION: Final = "2026.12.05"  # kept in sync by scripts/version.py
+VERSION: Final = "2026.12.06"  # kept in sync by scripts/version.py
 
 # Config entry schema version (independent of the software version)
 CONFIG_VERSION: Final = 1

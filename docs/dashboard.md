@@ -33,12 +33,19 @@ view: planning
   - **Control:** a mode selector and switches (market trading, auto charge, auto sell,
     simulation).
 - **Planning**
-  - Price chart for today, tomorrow or both. Bars show the buy price and are colored by
-    action: charge, sell, idle, blocked, or rejected candidate.
+  - Price chart for today, tomorrow or both. It fits the card width. Bars show the buy
+    price and are colored by action: charge, sell, idle, blocked, or rejected candidate.
+  - A note above the chart explains the sell price. While the Dutch netting scheme
+    (*salderingsregeling*) is active, the sell price equals the buy price, so the red sell
+    line lies on top of the bars. From the netting end date (default 1 January 2027) the
+    configured sell price model is used, for example Zonneplan's feed-in price, and the
+    line separates from the bars. Quarters after the end date already use the new price.
   - Lines show the sell price, the cheap-price threshold, the current time and the SoC
     forecast. A strip shows what was actually executed.
   - Click a quarter to see its prices, power, margin, and the reasons it was chosen or
     rejected. Admins can set a per-quarter override there.
+  - Day figures grouped as *Prices* (average, cheapest, most expensive) and *Plan*
+    (charge time, sell time, expected margin).
 - **Settings** – all trading settings in groups, with help text:
   - strategy and blocked windows;
   - battery;
@@ -50,10 +57,12 @@ view: planning
   Only admins can edit them. Changes go through the same validation as the entities and
   services.
 - **History**
-  - Per day, week, month or year.
+  - Per day, week, month or year. The latest period is shown as tiles, older periods in
+    a table with a fixed period column.
   - *Measured* values come from the energy meters and battery power. *Calculated* values
     are costs and revenues from the tariff model, plus battery cycles.
-- **Diagnostics**
+- **Diagnostics** – grouped lists: Victron control, last decision, safety conditions,
+  price data and selected entities.
   - Versions and control method.
   - Desired, written and read-back setpoint; write failures.
   - DESS state, the current decision, active safety issues, the price source, and every

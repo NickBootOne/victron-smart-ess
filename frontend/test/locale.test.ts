@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtDateTime, fmtHour, fmtNumber, fmtPower, fmtPrice, fmtTime, limitRows, makeLoc } from "../src/format";
+import { fmtDateTime, fmtHour, fmtNumber, fmtPower, fmtPrice, fmtTime, fmtLongDate, fmtPeriodKey, fmtQuarters, labelHours, limitRows, makeLoc } from "../src/format";
 
 const ISO = "2026-12-09T14:30:00+00:00"; // 15:30 in Amsterdam
 const AMS = "Europe/Amsterdam";
@@ -61,5 +61,28 @@ describe("limitRows", () => {
   });
   it("leaves out limits that are not reported", () => {
     expect(limitRows({ limits: {}, readings: { max_feed_in_w: null } }, "en", tr)).toEqual([]);
+  });
+});
+
+describe("tab helpers", () => {
+  it("formats durations of quarters per language", () => {
+    expect(fmtQuarters(12, "en")).toBe("3 h");
+    expect(fmtQuarters(5, "nl")).toBe("1 u 15 min");
+    expect(fmtQuarters(3, "en")).toBe("45 min");
+  });
+  it("formats history period keys readably", () => {
+    expect(fmtPeriodKey("2026-12-09", "day", "nl")).toMatch(/9 dec/);
+    expect(fmtPeriodKey("2026-W49", "week", "en")).toBe("wk 49 · 2026");
+    expect(fmtPeriodKey("2026-12", "month", "en")).toMatch(/Dec 2026/);
+    expect(fmtPeriodKey("2026", "year", "en")).toBe("2026");
+  });
+  it("formats the netting end date", () => {
+    expect(fmtLongDate("2027-01-01", "nl")).toBe("1 januari 2027");
+    expect(fmtLongDate("not-a-date", "nl")).toBe("not-a-date");
+  });
+  it("spaces chart hour labels to fit", () => {
+    expect(labelHours(7)).toBe(2); // 28 px per hour -> every 2 h
+    expect(labelHours(3.5)).toBe(3); // 14 px per hour -> every 3 h
+    expect(labelHours(1.7)).toBe(6);
   });
 });

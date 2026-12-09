@@ -1,7 +1,7 @@
 /** Price / plan chart rendered as SVG (no external chart library). */
 
 import { svg, type TemplateResult } from "lit";
-import { fmtHour, priceScale, slotCategory, slotKey, yFor, type ChartScale, type Loc } from "./format";
+import { fmtFixed, fmtHour, labelHours, priceScale, slotCategory, slotKey, yFor, type ChartScale, type Loc } from "./format";
 import type { PlanSlot } from "./types";
 
 export interface ChartOptions {
@@ -13,13 +13,14 @@ export interface ChartOptions {
   socForecast: [string, number][] | null;
   /** Display locale: time zone and 12/24 h labels follow the user's HA profile. */
   loc: Loc;
+  /** Available width in CSS pixels; the chart is drawn 1:1 so text is never stretched. */
+  width: number;
   onSelect: (slot: PlanSlot) => void;
 }
 
 const H = 170;
-const BAR = 6;
-const GAP = 1;
 const AXIS = 34;
+const MIN_STEP = 2;
 const EXEC_H = 5;
 
 export const COLORS: Record<string, string> = {
@@ -40,12 +41,16 @@ function ticks(scale: ChartScale): number[] {
 
 export function renderChart(opts: ChartOptions): TemplateResult {
   const { slots } = opts;
-  const width = AXIS + slots.length * (BAR + GAP) + 4;
+  const n = Math.max(slots.length, 1);
+  const step = Math.max(MIN_STEP, (Math.max(opts.width, 200) - AXIS - 4) / n);
+  const GAP = step >= 4 ? 1 : 0.5;
+  const BAR = Math.max(step - GAP, 1);
+  const width = AXIS + n * step + 4;
   const scale = priceScale(slots, opts.threshold !== null ? [opts.threshold] : []);
   const y = (v: number) => yFor(v, scale, H);
   const zero = y(0);
   const nowMs = opts.now ? Date.parse(opts.now) : Date.now();
-  const x = (i: number) => AXIS + i * (BAR + GAP);
+  const x = (i: number) => AXIS + i * step;
 
   const sellPoints = slots
     .map((s, i) => (s.sell === null ? null : `${x(i) + BAR / 2},${y(s.sell)}`))
@@ -59,11 +64,12 @@ export function renderChart(opts: ChartOptions): TemplateResult {
     if (nowMs >= start && nowMs < end) nowX = x(i) + ((nowMs - start) / (end - start)) * BAR;
   });
 
-  // hour labels every 3 hours, in the Home Assistant time zone
+  // hour labels, spaced to fit, in the Home Assistant time zone
+  const every = labelHours(step);
   const fmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: opts.loc.timeZone });
   const labels = slots
     .map((s, i) => ({ i, hm: fmt.format(new Date(s.start)), label: fmtHour(s.start, opts.loc) }))
-    .filter(({ hm }) => hm.endsWith(":00") && Number(hm.slice(0, 2)) % 3 === 0);
+    .filter(({ hm }) => hm.endsWith(":00") && Number(hm.slice(0, 2)) % every === 0);
 
   let socLine: TemplateResult | null = null;
   if (opts.socForecast && opts.socForecast.length > 1 && slots.length) {
@@ -74,7 +80,7 @@ export function renderChart(opts: ChartOptions): TemplateResult {
       .map(([ts, v]) => {
         const t = Date.parse(ts);
         if (t < first || t > last) return null;
-        const px = AXIS + ((t - first) / span) * (slots.length * (BAR + GAP));
+        const px = AXIS + ((t - first) / span) * (n * step);
         return `${px},${H - (v / 100) * H}`;
       })
       .filter(Boolean)
@@ -83,11 +89,11 @@ export function renderChart(opts: ChartOptions): TemplateResult {
   }
 
   return svg`
-    <svg viewBox="0 0 ${width} ${H + 26}" preserveAspectRatio="none" class="chart" role="img">
+    <svg viewBox="0 0 ${width} ${H + 26}" width=${width} height=${H + 26} class="chart" role="img">
       ${ticks(scale).map(
         (v) => svg`
           <line x1=${AXIS} x2=${width} y1=${y(v)} y2=${y(v)} class="grid ${v === 0 ? "zero" : ""}" />
-          <text x=${AXIS - 4} y=${y(v) + 3} class="tick" text-anchor="end">${v.toFixed(2)}</text>`,
+          <text x=${AXIS - 4} y=${y(v) + 3} class="tick" text-anchor="end">${fmtFixed(v, 2, opts.loc)}</text>`,
       )}
       ${slots.map((s, i) => {
         if (s.buy === null) return null;
@@ -113,7 +119,7 @@ export function renderChart(opts: ChartOptions): TemplateResult {
       ${socLine}
       ${nowX !== null ? svg`<line x1=${nowX} x2=${nowX} y1="0" y2=${H + EXEC_H + 4} class="now" />` : null}
       ${labels.map(
-        ({ i, label }) => svg`<text x=${x(i)} y=${H + 22} class="tick">${label}</text>`,
+        ({ i, label }) => svg`<text x=${x(i)} y=${H + 22} class="tick" text-anchor=${i === 0 ? "start" : "middle"}>${label}</text>`,
       )}
     </svg>`;
 }

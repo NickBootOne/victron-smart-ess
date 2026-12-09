@@ -218,3 +218,47 @@ export function slotCategory(slot: PlanSlot): "charge" | "sell" | "blocked" | "r
   if (slot.candidate && slot.rejected.length) return "rejected";
   return "idle";
 }
+
+/** Plain number with the profile's number format (e.g. axis ticks). */
+export function fmtFixed(value: number, digits: number, loc: Loc | string = "en"): string {
+  return num(value, loc, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** Duration of a number of quarters: "3 h", "1 h 15 min", "45 min" (NL: "u"). */
+export function fmtQuarters(quarters: number, loc: Loc | string = "en"): string {
+  const minutes = Math.max(0, Math.round(quarters * 15));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const hu = asLoc(loc).lang.startsWith("nl") ? "u" : "h";
+  if (!h) return `${m} min`;
+  return m ? `${h} ${hu} ${m} min` : `${h} ${hu}`;
+}
+
+/** Readable label for a history bucket key (day, ISO week, month or year). */
+export function fmtPeriodKey(key: string, period: Period, loc: Loc | string = "en"): string {
+  const l = asLoc(loc);
+  if (period === "day") {
+    return new Date(`${key}T12:00:00Z`).toLocaleDateString(l.lang, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  }
+  if (period === "week") {
+    const [year, week] = key.split("-W");
+    return `wk ${Number(week)} · ${year}`;
+  }
+  if (period === "month") {
+    return new Date(`${key}-15T12:00:00Z`).toLocaleDateString(l.lang, { month: "short", year: "numeric", timeZone: "UTC" });
+  }
+  return key;
+}
+
+/** Long date (e.g. "1 januari 2027") for an ISO date string, or the input when invalid. */
+export function fmtLongDate(iso: string, loc: Loc | string = "en"): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(asLoc(loc).lang, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** Hour interval for chart labels so that labels are at least `minPx` apart. */
+export function labelHours(pxPerQuarter: number, minPx = 38): number {
+  for (const hours of [1, 2, 3, 6, 12]) if (pxPerQuarter * 4 * hours >= minPx) return hours;
+  return 24;
+}
