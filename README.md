@@ -56,22 +56,26 @@ template sensors, scripts or extra cards are needed.
 
 ## Installation
 
-### Manual install (current, while the repository is private)
+### HACS (recommended)
+
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=NickBootOne&repository=victron-smart-ess&category=integration)
+
+Or add it manually:
+
+1. In HACS, open **⋮ → Custom repositories**.
+2. Add `https://github.com/NickBootOne/victron-smart-ess` with type **Integration**.
+3. Search for **Victron Smart ESS**, download it, and restart Home Assistant.
+
+Pre-releases are only offered when *Show beta versions* is enabled for this repository in HACS.
+Updates then appear under **Settings → Updates**, with release notes.
+
+### Manual
 
 1. Download `victron_smart_ess.zip` from the latest
    [GitHub Release](https://github.com/NickBootOne/victron-smart-ess/releases).
 2. Unpack it into `<config>/custom_components/victron_smart_ess/`. The folder must contain
    `manifest.json` directly.
 3. Restart Home Assistant.
-
-### HACS (once the repository is public)
-
-1. In HACS, open *Custom repositories* and add
-   `https://github.com/NickBootOne/victron-smart-ess` as type *Integration*.
-2. Install **Victron Smart ESS** and restart Home Assistant.
-
-HACS downloads releases without authentication, so it cannot install from a private
-repository.
 
 ## Setup
 

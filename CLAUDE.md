@@ -12,7 +12,7 @@ Keep it current whenever the architecture or the working agreements change.
   capacity. One codebase, distributed via GitHub Releases / HACS to several independent
   Home Assistant installations (owner's own installation and family installations).
 - **Local path:** `C:\Git\victron-smart-ess`
-- **GitHub:** https://github.com/NickBootOne/victron-smart-ess (private for now, MIT licensed,
+- **GitHub:** https://github.com/NickBootOne/victron-smart-ess (public, MIT licensed,
   prepared for public distribution).
 - End users never maintain YAML automations, template sensors, scripts or extra cards.
   Everything – installation, configuration, operation, settings – must be possible in the
@@ -108,12 +108,38 @@ Rules:
 
 1. `python scripts/version.py next` -> e.g. `2026.12.02`.
 2. `python scripts/version.py set 2026.12.02` (updates all files).
-3. Add a `## 2026.12.02` section to `CHANGELOG.md`.
+3. Add a `## 2026.12.02` section to `CHANGELOG.md` using the fixed structure below.
 4. `cd frontend && npm ci && npm run build` (bundle is committed).
 5. Run all quality checks (below). Commit, push.
 6. Run the **Release** workflow (workflow_dispatch) with the version and the pre-release
    flag, or `gh release create` with the ZIP produced by `scripts/package.py`.
    Releases not yet validated on a real installation are marked *pre-release*.
+
+## Release notes (shown in the Home Assistant update dialog)
+
+HACS shows the GitHub release body when an update is available, so every release must
+read well for end users. `scripts/release_notes.py` renders it from `CHANGELOG.md`, and the
+Release workflow uses it. Each version section uses exactly these headings, in this order;
+leave out any that are empty:
+
+```markdown
+## 2026.12.02
+### Summary
+EN: One sentence for end users.
+NL: Eén zin voor eindgebruikers.
+### Highlights        (max 5 bullets, user benefit first, one emoji per bullet)
+### Added
+### Changed
+### Fixed
+### Safety
+### Removed
+### Upgrade notes     (only actions the user must take, e.g. re-run the wizard)
+```
+
+- Write for end users, not developers: what changes for them, not how it was implemented.
+- The restart notice, "settings are kept", the pre-release banner and the links are
+  added automatically. Mention breaking changes or needed actions under *Upgrade notes*.
+- Preview: `python scripts/release_notes.py 2026.12.02 [--prerelease]`.
 
 ## Quality checks (must pass before every commit to main)
 

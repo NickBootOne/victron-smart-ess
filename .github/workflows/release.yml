@@ -48,9 +48,13 @@ jobs:
       - name: Release notes from CHANGELOG
         env:
           VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          awk -v v="## $VERSION" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > dist/notes.md
-          test -s dist/notes.md
+          previous="$(git tag --list '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]' | sort -V | grep -vx "$VERSION" | tail -n 1 || true)"
+          flags=""
+          if [ "$PRERELEASE" = "true" ]; then flags="--prerelease"; fi
+          python scripts/release_notes.py "$VERSION" $flags --previous "$previous" > dist/notes.md
+          cat dist/notes.md
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

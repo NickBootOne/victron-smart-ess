@@ -1,30 +1,35 @@
 # Changelog
 
 All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
+Each section is rendered into the GitHub release notes that Home Assistant shows in the
+update dialog (`scripts/release_notes.py`). Keep the structure below.
 
 ## 2026.12.01
 
-First pre-release. **Not yet validated on a real installation** – run in simulation mode first.
-Updating a custom integration always requires a Home Assistant restart.
+### Summary
+EN: First release of Victron Smart ESS – price-aware charging and selling for Victron ESS, fully set up from the Home Assistant UI.
+NL: Eerste release van Victron Smart ESS – slim laden en terugleveren op basis van energieprijzen, volledig in te stellen via de Home Assistant-interface.
+
+### Highlights
+- 🧙 **Setup wizard** detects your Victron GX and price sensor and explains every entity.
+- ⚡ **Native Zonneplan ONE support**, plus EPEX Spot and any generic price sensor.
+- 📈 **Smart planning** for today and tomorrow per quarter hour, with clear reasons for every decision.
+- 📊 **Dashboard card** with overview, interactive planning chart, settings, history and diagnostics (Dutch and English).
+- 🧪 **Starts in simulation mode** – nothing is written to your Victron system until you switch it on.
 
 ### Added
-- GUI config flow with automatic detection of Victron GX and price entities, per-entity
-  explanations, unit/domain validation and writable-entity conflict checks.
-- Options flow to change entity mapping, control method and installation limits.
-- Price providers: Zonneplan ONE (native, quarter-hour and legacy hourly forecast),
-  EPEX Spot and a generic sensor with configurable attribute keys.
-- Configurable tariff model (provider prices or formula, VAT, markups, energy tax, netting
-  until a configurable date, sell bonus/fees).
-- Central planning engine: cheapest charge quarters, best sell quarters, energy-matched
-  margin check against round-trip efficiency and wear cost, absolute cheap-price rule,
-  negative-price power tiers, strategies, blocked windows and per-quarter overrides.
-- Decision logic with hysteresis, control modes (auto, normal ESS, force charge/sell, off),
-  separate auto-charge / auto-sell switches and simulation mode.
-- Safety layer: unknown/stale SoC, missing prices, DESS conflict, unconfirmed limits,
-  write failures, read-back mismatch, temperature limits; Repairs issues and notifications.
-- Grid setpoint actuator for the temporary RAM override (preferred) or the permanent
-  setting (rate-limited), with refresh, read-back and restore on unload.
-- Native entities (sensor, binary_sensor, number, switch, select, button), services,
-  diagnostics with redaction, versioned storage, daily history.
-- Lovelace card with Overview, Planning, Settings, History and Diagnostics tabs, per-view
-  configuration, GUI editor, light/dark theme support and Dutch/English UI.
+- Configurable tariff model: VAT, markups, energy tax, netting (salderen) until a set date, feed-in fees and bonus.
+- Strategies (balanced, max self-consumption, max trading, cheap charge only, manual), blocked time windows and per-quarter overrides.
+- Higher charge power at negative prices (10 kW ≤ −€0.05, 12 kW ≤ −€0.10), clamped to your installation limits.
+- Control modes: auto, normal ESS, force charge, force sell (time-limited) and off; auto charge and auto sell can be switched off separately.
+- Grid setpoint control through the temporary RAM override (recommended) or the permanent setting.
+- Entities for status, prices, next actions and all settings; services; notifications; diagnostics; daily history.
+
+### Safety
+- Unknown or stale SoC, or missing prices, never count as 0 – trading is blocked instead.
+- An active Victron Dynamic ESS blocks all control.
+- Failed writes and setpoint read-back are checked; problems appear in **Settings → Repairs**.
+- Active control requires confirmed installation limits; the normal setpoint is restored on unload.
+
+### Upgrade notes
+- 🆕 New installation: add it under **Settings → Devices & services → Add integration → Victron Smart ESS**.
