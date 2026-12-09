@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { fmtDateTime, fmtHour, fmtNumber, fmtPower, fmtPrice, fmtTime, makeLoc } from "../src/format";
+
+const ISO = "2026-12-09T14:30:00+00:00"; // 15:30 in Amsterdam
+const AMS = "Europe/Amsterdam";
+
+describe("Home Assistant profile formatting", () => {
+  it("English with 24-hour time shows no AM/PM", () => {
+    const loc = makeLoc({ language: "en", time_format: "24" }, "en", AMS);
+    expect(fmtTime(ISO, loc)).toBe("15:30");
+    expect(fmtDateTime(ISO, loc)).not.toMatch(/AM|PM/i);
+    expect(fmtDateTime(ISO, loc)).toContain("15:30");
+    expect(fmtHour(ISO, loc)).toBe("15");
+  });
+
+  it("Dutch with 12-hour time shows a 12-hour clock", () => {
+    const loc = makeLoc({ language: "nl", time_format: "12" }, "nl", AMS);
+    expect(fmtTime(ISO, loc)).toMatch(/^0?3:30/);
+  });
+
+  it("follows the language when time format is 'language'", () => {
+    expect(fmtTime(ISO, makeLoc({ language: "en", time_format: "language" }, "en", AMS))).toMatch(/PM/i);
+    expect(fmtTime(ISO, makeLoc({ language: "nl", time_format: "language" }, "nl", AMS))).toBe("15:30");
+  });
+
+  it("uses the server time zone by default", () => {
+    const loc = makeLoc({ language: "en", time_format: "24", time_zone: "server" }, "en", "UTC");
+    expect(fmtTime(ISO, loc)).toBe("14:30");
+  });
+
+  it("number format follows the profile, not the language", () => {
+    const en = { language: "en" as const };
+    expect(fmtPrice(0.25, makeLoc({ ...en, number_format: "decimal_comma" }, "en", AMS))).toBe("€ 0,250");
+    expect(fmtPrice(0.25, makeLoc({ language: "nl", number_format: "comma_decimal" }, "nl", AMS))).toBe("€ 0.250");
+    expect(fmtPower(12345, makeLoc({ ...en, number_format: "decimal_comma" }, "en", AMS))).toBe("12,35 kW");
+    expect(fmtNumber(1234.5, 1, "", makeLoc({ ...en, number_format: "none" }, "en", AMS))).toBe("1234.5");
+    expect(fmtNumber(1234.5, 1, "", makeLoc({ ...en, number_format: "language" }, "en", AMS))).toBe("1,234.5");
+  });
+
+  it("missing locale falls back to the card language", () => {
+    const loc = makeLoc(undefined, "nl", AMS);
+    expect(loc.lang).toBe("nl");
+    expect(fmtTime(ISO, loc)).toBe("15:30");
+  });
+});

@@ -1,4 +1,5 @@
 /** Shapes of the backend snapshot (see coordinator.snapshot_dict). */
+import type { HaLocale } from "./format";
 
 export type Action = "charge" | "sell" | "idle" | "none";
 
@@ -99,7 +100,7 @@ export interface HomeAssistant {
     sendMessagePromise<T>(msg: Record<string, unknown>): Promise<T>;
   };
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
-  locale?: { language: string };
+  locale?: HaLocale;
   language?: string;
   user?: { is_admin: boolean };
   themes?: { darkMode?: boolean };

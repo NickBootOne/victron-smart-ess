@@ -4,6 +4,17 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.04
+
+### Summary
+EN: The dashboard card now follows your Home Assistant profile for 24-hour or 12-hour time, number format and time zone.
+NL: De dashboardkaart volgt nu je Home Assistant-profiel voor 24- of 12-uursnotatie, getalnotatie en tijdzone.
+
+### Fixed
+- 🕒 Times on the card (next charge/sell, planning details and chart axis) no longer show AM/PM when your profile uses 24-hour time.
+- 🔢 Prices, power and energy use the number format from your profile (decimal comma or point).
+- 🌍 The "local" time zone option in your profile is respected.
+
 ## 2026.12.03
 
 ### Summary

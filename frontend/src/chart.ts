@@ -1,7 +1,7 @@
 /** Price / plan chart rendered as SVG (no external chart library). */
 
 import { svg, type TemplateResult } from "lit";
-import { priceScale, slotCategory, slotKey, yFor, type ChartScale } from "./format";
+import { fmtHour, priceScale, slotCategory, slotKey, yFor, type ChartScale, type Loc } from "./format";
 import type { PlanSlot } from "./types";
 
 export interface ChartOptions {
@@ -11,7 +11,8 @@ export interface ChartOptions {
   selected: string | null;
   executed: Record<string, string>;
   socForecast: [string, number][] | null;
-  tz: string;
+  /** Display locale: time zone and 12/24 h labels follow the user's HA profile. */
+  loc: Loc;
   onSelect: (slot: PlanSlot) => void;
 }
 
@@ -59,9 +60,9 @@ export function renderChart(opts: ChartOptions): TemplateResult {
   });
 
   // hour labels every 3 hours, in the Home Assistant time zone
-  const fmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: opts.tz });
+  const fmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: opts.loc.timeZone });
   const labels = slots
-    .map((s, i) => ({ i, hm: fmt.format(new Date(s.start)) }))
+    .map((s, i) => ({ i, hm: fmt.format(new Date(s.start)), label: fmtHour(s.start, opts.loc) }))
     .filter(({ hm }) => hm.endsWith(":00") && Number(hm.slice(0, 2)) % 3 === 0);
 
   let socLine: TemplateResult | null = null;
@@ -112,7 +113,7 @@ export function renderChart(opts: ChartOptions): TemplateResult {
       ${socLine}
       ${nowX !== null ? svg`<line x1=${nowX} x2=${nowX} y1="0" y2=${H + EXEC_H + 4} class="now" />` : null}
       ${labels.map(
-        ({ i, hm }) => svg`<text x=${x(i)} y=${H + 22} class="tick">${hm.slice(0, 2)}</text>`,
+        ({ i, label }) => svg`<text x=${x(i)} y=${H + 22} class="tick">${label}</text>`,
       )}
     </svg>`;
 }

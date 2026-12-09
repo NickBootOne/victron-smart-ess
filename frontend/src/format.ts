@@ -2,37 +2,109 @@
 
 import type { PlanSlot } from "./types";
 
-export function fmtPrice(value: number | null | undefined, lang = "en"): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return "–";
-  return `€ ${value.toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
+/** Home Assistant profile settings that affect formatting (hass.locale). */
+export interface HaLocale {
+  language?: string;
+  number_format?: "language" | "system" | "comma_decimal" | "decimal_comma" | "space_comma" | "none";
+  time_format?: "language" | "system" | "12" | "24";
+  time_zone?: "local" | "server";
 }
 
-export function fmtPower(value: number | null | undefined, lang = "en"): string {
+/** Resolved formatting context, built once per render from the HA profile. */
+export interface Loc {
+  /** Locale for dates/times (HA language). */
+  lang: string;
+  /** Locale for numbers; undefined = browser default ("system"). */
+  numberLocale: string | undefined;
+  grouping: boolean;
+  /** undefined = whatever the language uses. */
+  hourCycle: "h12" | "h23" | undefined;
+  timeZone: string;
+}
+
+function systemHourCycle(): "h12" | "h23" {
+  const cycle = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle;
+  return cycle === "h11" || cycle === "h12" ? "h12" : "h23";
+}
+
+/** Same mapping as the Home Assistant frontend for number_format, time_format and time_zone. */
+export function makeLoc(locale: HaLocale | undefined, fallbackLang: string, serverTimeZone: string): Loc {
+  const lang = locale?.language || fallbackLang || "en";
+  const numberLocales: Record<string, string | undefined> = {
+    language: lang,
+    system: undefined,
+    comma_decimal: "en-US",
+    decimal_comma: "de",
+    space_comma: "fr",
+    none: lang,
+  };
+  const nf = locale?.number_format ?? "language";
+  const tf = locale?.time_format ?? "language";
+  let hourCycle: Loc["hourCycle"];
+  if (tf === "12") hourCycle = "h12";
+  else if (tf === "24") hourCycle = "h23";
+  else if (tf === "system") hourCycle = systemHourCycle();
+  const timeZone =
+    locale?.time_zone === "local" ? Intl.DateTimeFormat().resolvedOptions().timeZone : serverTimeZone;
+  return {
+    lang,
+    numberLocale: nf in numberLocales ? numberLocales[nf] : lang,
+    grouping: nf !== "none",
+    hourCycle,
+    timeZone: timeZone || serverTimeZone,
+  };
+}
+
+/** Accepts a plain language string (tests, defaults) or a resolved Loc. */
+function asLoc(loc: Loc | string | undefined): Loc {
+  if (loc && typeof loc === "object") return loc;
+  return { lang: loc || "en", numberLocale: loc || "en", grouping: true, hourCycle: undefined, timeZone: "UTC" };
+}
+
+function num(value: number, loc: Loc | string | undefined, options: Intl.NumberFormatOptions): string {
+  const l = asLoc(loc);
+  return value.toLocaleString(l.numberLocale, { ...options, useGrouping: l.grouping });
+}
+
+export function fmtPrice(value: number | null | undefined, loc: Loc | string = "en"): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "–";
+  return `€ ${num(value, loc, { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
+}
+
+export function fmtPower(value: number | null | undefined, loc: Loc | string = "en"): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "–";
   if (Math.abs(value) >= 1000) {
-    return `${(value / 1000).toLocaleString(lang, { maximumFractionDigits: 2 })} kW`;
+    return `${num(value / 1000, loc, { maximumFractionDigits: 2 })} kW`;
   }
-  return `${Math.round(value).toLocaleString(lang)} W`;
+  return `${num(Math.round(value), loc, {})} W`;
 }
 
-export function fmtNumber(value: number | null | undefined, digits = 1, unit = "", lang = "en"): string {
+export function fmtNumber(value: number | null | undefined, digits = 1, unit = "", loc: Loc | string = "en"): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "–";
-  const text = value.toLocaleString(lang, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+  const text = num(value, loc, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
   return unit ? `${text} ${unit}` : text;
 }
 
-export function fmtTime(iso: string | null | undefined, tz: string, lang = "en"): string {
-  if (!iso) return "–";
-  return new Date(iso).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", timeZone: tz });
+function timeOptions(l: Loc): Intl.DateTimeFormatOptions {
+  return { hour: "2-digit", minute: "2-digit", timeZone: l.timeZone, ...(l.hourCycle ? { hourCycle: l.hourCycle } : {}) };
 }
 
-export function fmtDateTime(iso: string | null | undefined, tz: string, lang = "en"): string {
+export function fmtTime(iso: string | null | undefined, loc: Loc): string {
   if (!iso) return "–";
-  return new Date(iso).toLocaleString(lang, {
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: tz,
+  return new Date(iso).toLocaleTimeString(loc.lang, timeOptions(loc));
+}
+
+export function fmtDateTime(iso: string | null | undefined, loc: Loc): string {
+  if (!iso) return "–";
+  return new Date(iso).toLocaleString(loc.lang, { weekday: "short", ...timeOptions(loc) });
+}
+
+/** Short hour label for chart axes ("15" in 24 h, "3 PM" in 12 h). */
+export function fmtHour(iso: string, loc: Loc): string {
+  return new Date(iso).toLocaleTimeString(loc.lang, {
+    hour: loc.hourCycle === "h23" ? "2-digit" : "numeric",
+    timeZone: loc.timeZone,
+    ...(loc.hourCycle ? { hourCycle: loc.hourCycle } : {}),
   });
 }
 

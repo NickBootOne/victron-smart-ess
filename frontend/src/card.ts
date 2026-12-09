@@ -17,6 +17,8 @@ import {
   fmtTime,
   localDate,
   slotKey,
+  makeLoc,
+  type Loc,
   type Period,
 } from "./format";
 import { code, langOf, t } from "./localize";
@@ -78,6 +80,11 @@ export class VictronSmartEssCard extends LitElement {
 
   private get uiLang(): "en" | "nl" {
     return langOf(this.hass?.locale?.language ?? this.hass?.language);
+  }
+
+  /** Formatting context from the user's HA profile (language, number/time format, time zone). */
+  private get loc(): Loc {
+    return makeLoc(this.hass?.locale, this.uiLang, this._data?.time_zone ?? "UTC");
   }
 
   private tr(key: string): string {
@@ -192,17 +199,16 @@ export class VictronSmartEssCard extends LitElement {
     const r = d.readings ?? {};
     const dec = d.decision;
     const lang = this.uiLang;
-    const tz = d.time_zone;
     const soc = r.soc as number | null;
     const s = d.settings;
     const commOk = !(d.safety?.issues ?? []).some((i) =>
       ["setpoint_entity_unavailable", "write_failures", "readback_mismatch", "soc_stale"].includes(i.code),
     );
     const limits: string[] = [];
-    if (d.limits.max_grid_import_w) limits.push(`↓ ${fmtPower(d.limits.max_grid_import_w, lang)}`);
-    if (d.limits.max_grid_export_w) limits.push(`↑ ${fmtPower(d.limits.max_grid_export_w, lang)}`);
-    if (r.bms_charge_limit_w) limits.push(`BMS ⚡ ${fmtPower(r.bms_charge_limit_w, lang)}`);
-    if (r.max_feed_in_w !== null && r.max_feed_in_w !== undefined) limits.push(`GX feed-in ${fmtPower(r.max_feed_in_w, lang)}`);
+    if (d.limits.max_grid_import_w) limits.push(`↓ ${fmtPower(d.limits.max_grid_import_w, this.loc)}`);
+    if (d.limits.max_grid_export_w) limits.push(`↑ ${fmtPower(d.limits.max_grid_export_w, this.loc)}`);
+    if (r.bms_charge_limit_w) limits.push(`BMS ⚡ ${fmtPower(r.bms_charge_limit_w, this.loc)}`);
+    if (r.max_feed_in_w !== null && r.max_feed_in_w !== undefined) limits.push(`GX feed-in ${fmtPower(r.max_feed_in_w, this.loc)}`);
     const margin = d.plan?.days?.[0]?.expected_margin_eur;
     return html`
       <div class="status ${dec?.action ?? "idle"}">
@@ -214,13 +220,13 @@ export class VictronSmartEssCard extends LitElement {
         <div class="status-reason">${dec ? code(lang, dec.reason) : "–"}</div>
         <div class="status-sub muted">
           ${this.tr("label.controller")}: ${this.tr(`controller.${dec?.controller ?? "victron_ess"}`)} ·
-          ${this.tr("label.setpoint")}: ${fmtPower(dec?.setpoint_w ?? null, lang)}
+          ${this.tr("label.setpoint")}: ${fmtPower(dec?.setpoint_w ?? null, this.loc)}
           ${dec?.blocked?.length ? html` · ⚠ ${dec.blocked.map((b) => code(lang, b)).join(", ")}` : nothing}
         </div>
       </div>
 
       <div class="soc">
-        <div class="soc-head"><span>${this.tr("label.soc")}</span><b>${fmtNumber(soc, 0, "%", lang)}</b></div>
+        <div class="soc-head"><span>${this.tr("label.soc")}</span><b>${fmtNumber(soc, 0, "%", this.loc)}</b></div>
         <div class="bar"><div class="fill" style="width:${soc ?? 0}%"></div>
           <div class="mark" style="left:${s.min_sell_soc}%" title="min sell"></div>
           <div class="mark" style="left:${s.restart_charge_soc}%" title="restart"></div>
@@ -228,21 +234,21 @@ export class VictronSmartEssCard extends LitElement {
         </div>
         ${(r.soc_individual ?? []).length
           ? html`<div class="individual">${this.tr("label.individual")}:
-              ${(r.soc_individual as (number | null)[]).map((v, i) => html`<span class="chip">#${i + 1} ${fmtNumber(v, 0, "%", lang)}</span>`)}</div>`
+              ${(r.soc_individual as (number | null)[]).map((v, i) => html`<span class="chip">#${i + 1} ${fmtNumber(v, 0, "%", this.loc)}</span>`)}</div>`
           : nothing}
       </div>
 
       <div class="grid">
-        ${this._metric(this.tr("label.capacity"), fmtNumber(r.capacity_kwh, 1, "kWh", lang))}
-        ${this._metric(this.tr("label.available"), fmtNumber(r.available_kwh, 1, "kWh", lang))}
-        ${this._metric(this.tr("label.battery_power"), fmtPower(r.battery_power_w, lang))}
-        ${this._metric(this.tr("label.grid_power"), fmtPower(r.grid_power_w, lang))}
-        ${this._metric(this.tr("label.pv_power"), fmtPower(r.pv_power_w, lang))}
-        ${r.ev_power_w !== null && r.ev_power_w !== undefined ? this._metric(this.tr("label.ev_power"), fmtPower(r.ev_power_w, lang)) : nothing}
-        ${this._metric(this.tr("label.buy"), fmtPrice(d.prices?.current_buy, lang))}
-        ${this._metric(this.tr("label.sell"), fmtPrice(d.prices?.current_sell, lang))}
-        ${this._metric(this.tr("label.next_charge"), d.next_charge ? fmtDateTime(d.next_charge.start, tz, lang) : "–", "charge")}
-        ${this._metric(this.tr("label.next_sell"), d.next_sell ? fmtDateTime(d.next_sell.start, tz, lang) : "–", "sell")}
+        ${this._metric(this.tr("label.capacity"), fmtNumber(r.capacity_kwh, 1, "kWh", this.loc))}
+        ${this._metric(this.tr("label.available"), fmtNumber(r.available_kwh, 1, "kWh", this.loc))}
+        ${this._metric(this.tr("label.battery_power"), fmtPower(r.battery_power_w, this.loc))}
+        ${this._metric(this.tr("label.grid_power"), fmtPower(r.grid_power_w, this.loc))}
+        ${this._metric(this.tr("label.pv_power"), fmtPower(r.pv_power_w, this.loc))}
+        ${r.ev_power_w !== null && r.ev_power_w !== undefined ? this._metric(this.tr("label.ev_power"), fmtPower(r.ev_power_w, this.loc)) : nothing}
+        ${this._metric(this.tr("label.buy"), fmtPrice(d.prices?.current_buy, this.loc))}
+        ${this._metric(this.tr("label.sell"), fmtPrice(d.prices?.current_sell, this.loc))}
+        ${this._metric(this.tr("label.next_charge"), d.next_charge ? fmtDateTime(d.next_charge.start, this.loc) : "–", "charge")}
+        ${this._metric(this.tr("label.next_sell"), d.next_sell ? fmtDateTime(d.next_sell.start, this.loc) : "–", "sell")}
         ${this._metric(this.tr("label.margin"), margin === null || margin === undefined ? "–" : `€ ${margin.toFixed(2)}`)}
         ${this._metric(this.tr("label.safety"), this.tr(`status.${d.safety?.status ?? "ok"}`), `safety-${d.safety?.status}`)}
         ${this._metric(this.tr("label.communication"), commOk ? this.tr("comm.ok") : this.tr("comm.problem"), commOk ? "" : "safety-blocked")}
@@ -300,7 +306,7 @@ export class VictronSmartEssCard extends LitElement {
               selected: this._selected,
               executed: d.executed ?? {},
               socForecast: plan.soc_forecast,
-              tz: d.time_zone,
+              loc: this.loc,
               onSelect: (s) => (this._selected = slotKey(s.start)),
             })}
           </div>
@@ -314,10 +320,10 @@ export class VictronSmartEssCard extends LitElement {
         : html`<div class="muted pad">${this.tr("tomorrow_unavailable")}</div>`}
       ${summary
         ? html`<div class="grid stats">
-            ${this._metric(this.tr("label.avg_buy"), fmtPrice(summary.avg_buy, lang))}
-            ${this._metric(this.tr("label.avg_sell"), fmtPrice(summary.avg_sell, lang))}
-            ${this._metric(this.tr("label.min"), fmtPrice(summary.min_buy, lang))}
-            ${this._metric(this.tr("label.max"), fmtPrice(summary.max_sell, lang))}
+            ${this._metric(this.tr("label.avg_buy"), fmtPrice(summary.avg_buy, this.loc))}
+            ${this._metric(this.tr("label.avg_sell"), fmtPrice(summary.avg_sell, this.loc))}
+            ${this._metric(this.tr("label.min"), fmtPrice(summary.min_buy, this.loc))}
+            ${this._metric(this.tr("label.max"), fmtPrice(summary.max_sell, this.loc))}
             ${this._metric(this.tr("label.charge_time"), `${(summary.charge_quarters * 15) / 60} h`, "charge")}
             ${this._metric(this.tr("label.sell_time"), `${(summary.sell_quarters * 15) / 60} h`, "sell")}
             ${this._metric(this.tr("label.margin"), summary.expected_margin_eur === null ? "–" : `€ ${summary.expected_margin_eur.toFixed(2)}`)}
@@ -335,15 +341,15 @@ export class VictronSmartEssCard extends LitElement {
     return html`
       <div class="detail">
         <div class="detail-head">
-          <b>${fmtTime(s.start, d.time_zone, lang)}–${fmtTime(s.end, d.time_zone, lang)}</b>
+          <b>${fmtTime(s.start, this.loc)}–${fmtTime(s.end, this.loc)}</b>
           <span class="pill ${s.action}">${this.tr(`label.planned`)}: ${this.tr(`action.${s.action}`)}</span>
           ${executed ? html`<span class="pill ${executed}">${this.tr("label.executed")}: ${this.tr(`action.${executed}`)}</span>` : nothing}
         </div>
         <div class="grid">
-          ${this._metric(this.tr("label.buy"), fmtPrice(s.buy, lang))}
-          ${this._metric(this.tr("label.sell"), fmtPrice(s.sell, lang))}
-          ${this._metric(this.tr("label.power"), fmtPower(s.power_w, lang))}
-          ${this._metric(this.tr("label.margin"), s.margin === null ? "–" : `${fmtPrice(s.margin, lang)}/kWh`)}
+          ${this._metric(this.tr("label.buy"), fmtPrice(s.buy, this.loc))}
+          ${this._metric(this.tr("label.sell"), fmtPrice(s.sell, this.loc))}
+          ${this._metric(this.tr("label.power"), fmtPower(s.power_w, this.loc))}
+          ${this._metric(this.tr("label.margin"), s.margin === null ? "–" : `${fmtPrice(s.margin, this.loc)}/kWh`)}
         </div>
         ${s.reasons.length ? html`<div><span class="muted">${this.tr("label.why")}:</span> ${s.reasons.map((r) => code(lang, r)).join(", ")}</div>` : nothing}
         ${s.rejected.length ? html`<div class="warn"><span class="muted">${this.tr("label.blocked_by")}:</span> ${s.rejected.map((r) => code(lang, r)).join(", ")}</div>` : nothing}
@@ -453,7 +459,6 @@ export class VictronSmartEssCard extends LitElement {
 
   // ---------------------------------------------------------------- history
   private _renderHistory(d: Snapshot): TemplateResult {
-    const lang = this.uiLang;
     const rows = aggregateHistory(d.history?.days ?? {}, this._period).slice(-14).reverse();
     const capacity = d.limits.battery_capacity_kwh || 0;
     const measured = ["grid_import_kwh", "grid_export_kwh", "battery_charged_kwh", "battery_discharged_kwh"];
@@ -475,9 +480,9 @@ export class VictronSmartEssCard extends LitElement {
             <tbody>
               ${rows.map(
                 (row) => html`<tr><td>${row.key}</td>
-                  ${measured.map((f) => html`<td>${fmtNumber(row.values[f], 1, "", lang)}</td>`)}
-                  ${calculated.map((f) => html`<td>${fmtNumber(row.values[f], 2, "", lang)}</td>`)}
-                  <td>${capacity ? fmtNumber((row.values.battery_discharged_kwh ?? 0) / capacity, 2, "", lang) : "–"}</td></tr>`,
+                  ${measured.map((f) => html`<td>${fmtNumber(row.values[f], 1, "", this.loc)}</td>`)}
+                  ${calculated.map((f) => html`<td>${fmtNumber(row.values[f], 2, "", this.loc)}</td>`)}
+                  <td>${capacity ? fmtNumber((row.values.battery_discharged_kwh ?? 0) / capacity, 2, "", this.loc) : "–"}</td></tr>`,
               )}
             </tbody></table></div>
           <div class="legend"><span><i class="sw measured"></i>${this.tr("history.measured")}</span><span><i class="sw calc"></i>${this.tr("history.calculated")}</span></div>`
@@ -497,9 +502,9 @@ export class VictronSmartEssCard extends LitElement {
       <div class="grid">
         ${this._metric(this.tr("diag.version"), `${d.version} · card ${VERSION}`)}
         ${this._metric(this.tr("diag.method"), d.control_method)}
-        ${this._metric(this.tr("diag.desired"), fmtPower(a.desired_w, lang))}
-        ${this._metric(this.tr("diag.written"), fmtPower(a.written_w, lang))}
-        ${this._metric(this.tr("diag.readback"), fmtPower(a.readback_w, lang))}
+        ${this._metric(this.tr("diag.desired"), fmtPower(a.desired_w, this.loc))}
+        ${this._metric(this.tr("diag.written"), fmtPower(a.written_w, this.loc))}
+        ${this._metric(this.tr("diag.readback"), fmtPower(a.readback_w, this.loc))}
         ${this._metric(this.tr("diag.failures"), String(a.write_failures ?? 0))}
         ${this._metric(this.tr("diag.mismatches"), String(a.readback_mismatches ?? 0))}
         ${this._metric(this.tr("diag.dess"), d.readings?.dess_state ?? "–")}
