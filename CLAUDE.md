@@ -93,8 +93,12 @@ Rules:
 - `YYYY` full year, `MM` two-digit month, `RR` two-digit release number within that month,
   restarting at `01` each month. Example: `2026.12.01`, `2026.12.02`, `2027.01.01`.
 - Calendar month determined in the **Europe/Amsterdam** time zone.
-- No SemVer, no `v` prefix, no alpha/beta suffixes. Test versions use GitHub's
-  *pre-release* flag; the version number itself is unchanged.
+- No SemVer, no `v` prefix, no alpha/beta suffixes.
+- Releases are normal GitHub releases marked **Latest** (owner's choice, same as the
+  owner's other HACS repositories), so HACS shows the version number and offers updates
+  without "Show beta versions". Use the *pre-release* flag only for an explicit test build
+  the owner asks for. Safety does not depend on the flag: new installations always start
+  in simulation mode.
 - The version must match in: `manifest.json`, `frontend/package.json`,
   `frontend/src/version.ts`, `CHANGELOG.md` (heading), Git tag and GitHub Release.
   `scripts/version.py check` verifies this; CI runs it.
@@ -111,15 +115,14 @@ Rules:
 3. Add a `## 2026.12.02` section to `CHANGELOG.md` using the fixed structure below.
 4. `cd frontend && npm ci && npm run build` (bundle is committed).
 5. Run all quality checks (below). Commit, push.
-6. Run the **Release** workflow (workflow_dispatch) with the version and the pre-release
-   flag, or `gh release create` with the ZIP produced by `scripts/package.py`.
-   Releases not yet validated on a real installation are marked *pre-release*.
+6. Run the **Release** workflow (workflow_dispatch) with the version (pre-release off by
+   default), or `gh release create --latest` with the ZIP from `scripts/package.py`.
 
 ## HACS distribution
 
 - `hacs.json` deliberately has **no** `zip_release`: HACS downloads
-  `custom_components/victron_smart_ess/` straight from the tag or, when only pre-releases
-  exist, from the default branch. With `zip_release` HACS fails on commit installs,
+  `custom_components/victron_smart_ess/` straight from the latest release tag (or the
+  default branch if a user picks it). With `zip_release` HACS fails on commit installs,
   because a commit has no release ZIP.
 - The ZIP attached to each release is for manual installation only.
 - Therefore `main` must always be installable: the built card bundle is committed and CI

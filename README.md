@@ -6,7 +6,7 @@ A Home Assistant custom integration that charges and discharges a Victron ESS ba
 based on dynamic energy prices, with a full GUI setup and a dashboard card. No YAML,
 template sensors, scripts or extra cards are needed.
 
-> **Status: pre-release (`2026.12.01`).** It has been unit- and integration-tested, but
+> **Status: early release.** It has been unit- and integration-tested, but
 > **not yet validated on a real installation**. New installations always start in
 > **simulation mode**: the plan and decisions are calculated and shown, but nothing is
 > written to your Victron system until you switch simulation off yourself.
@@ -66,8 +66,7 @@ Or add it manually:
 2. Add `https://github.com/NickBootOne/victron-smart-ess` with type **Integration**.
 3. Search for **Victron Smart ESS**, download it, and restart Home Assistant.
 
-Pre-releases are only offered when *Show beta versions* is enabled for this repository in HACS.
-Updates then appear under **Settings → Updates**, with release notes.
+New versions appear under **Settings → Updates**, with release notes.
 
 ### Manual
 

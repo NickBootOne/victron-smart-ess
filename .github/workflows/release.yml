@@ -7,9 +7,9 @@ on:
         description: "CalVer version YYYY.MM.RR (must already be set in all files)"
         required: true
       prerelease:
-        description: "Mark as pre-release (not yet validated on a real installation)"
+        description: "Mark as pre-release (explicit test builds only; HACS hides these by default)"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write

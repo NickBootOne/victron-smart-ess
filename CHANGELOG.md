@@ -4,6 +4,23 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.02
+
+### Summary
+EN: Victron Smart ESS is now a regular release in HACS, with clearer update notes and its own icon.
+NL: Victron Smart ESS is nu een gewone release in HACS, met overzichtelijke update-informatie en een eigen icoon.
+
+### Highlights
+- 📦 **Installs directly from HACS** – shows the version number and offers future updates automatically.
+- 📝 **Clear update overview** in Home Assistant for every new version (English and Dutch).
+- 🎨 **Own icon** for the integration.
+
+### Fixed
+- HACS could not install the integration ("Could not install …") when only a pre-release existed.
+
+### Upgrade notes
+- 🧪 New installations start in **simulation mode**: nothing is written to your Victron system until you switch simulation off.
+
 ## 2026.12.01
 
 ### Summary

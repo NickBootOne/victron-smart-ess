@@ -45,4 +45,5 @@ python scripts/package.py               # dist/victron_smart_ess.zip
 
 The **Release** workflow (Actions → Release → Run workflow) validates the version, runs
 all checks, builds the ZIP and creates the tag and the GitHub Release. Tick
-*prerelease* for versions that have not been validated on a real installation.
+*prerelease* only for explicit test builds: HACS hides pre-releases unless *Show beta
+versions* is enabled.
