@@ -1,10 +1,15 @@
-"""Draw the original integration icon (brand/icon.png, icon@2x.png). Needs Pillow."""
+"""Draw the original integration icon. Needs Pillow.
+
+Writes icon.png (256 px) and icon@2x.png (512 px) to the integration's local brand folder
+(shown by Home Assistant >= 2026.3) and to the repository root brand folder (README/HACS).
+"""
 
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-OUT = Path(__file__).resolve().parent.parent / "custom_components" / "victron_smart_ess" / "brand"
+ROOT = Path(__file__).resolve().parent.parent
+OUTS = [ROOT / "custom_components" / "victron_smart_ess" / "brand", ROOT / "brand"]
 
 
 def draw(size: int) -> Image.Image:
@@ -40,7 +45,8 @@ def draw(size: int) -> Image.Image:
 
 
 if __name__ == "__main__":
-    OUT.mkdir(parents=True, exist_ok=True)
-    draw(256).save(OUT / "icon.png", optimize=True)
-    draw(512).save(OUT / "icon@2x.png", optimize=True)
-    print(OUT)
+    for out in OUTS:
+        out.mkdir(parents=True, exist_ok=True)
+        draw(256).save(out / "icon.png", optimize=True)
+        draw(512).save(out / "icon@2x.png", optimize=True)
+        print(out)

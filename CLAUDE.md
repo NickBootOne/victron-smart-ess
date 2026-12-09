@@ -99,8 +99,10 @@ Rules:
   without "Show beta versions". Use the *pre-release* flag only for an explicit test build
   the owner asks for. Safety does not depend on the flag: new installations always start
   in simulation mode.
-- The version must match in: `manifest.json`, `frontend/package.json`,
-  `frontend/src/version.ts`, `CHANGELOG.md` (heading), Git tag and GitHub Release.
+- The version must match in: `manifest.json`, `const.py`, `pyproject.toml`,
+  `frontend/package.json`, `frontend/src/version.ts`, `CHANGELOG.md` (heading), the
+  "Current version" / "Actuele versie" lines in `README.md` / `README.nl.md`, Git tag and
+  GitHub Release.
   `scripts/version.py check` verifies this; CI runs it.
 - `scripts/version.py next` computes the next free version from existing tags.
 - Never overwrite or move existing tags or releases.
@@ -127,6 +129,16 @@ Rules:
 - The ZIP attached to each release is for manual installation only.
 - Therefore `main` must always be installable: the built card bundle is committed and CI
   checks that it is up to date.
+
+## README and icon
+
+- Two READMEs with the same structure (modelled on the owner's talento-smart-ble repo):
+  `README.md` (English) and `README.nl.md` (Dutch). Keep them in sync.
+- The icon is shown with an **absolute** raw.githubusercontent.com URL to `brand/icon.png`,
+  because HACS does not render relative images.
+- Icon files: `brand/` (repository root, README/HACS) and
+  `custom_components/victron_smart_ess/brand/` (shown by Home Assistant >= 2026.3).
+  Regenerate both with `scripts/make_icon.py`; never use Victron or HA logos.
 
 ## Release notes (shown in the Home Assistant update dialog)
 

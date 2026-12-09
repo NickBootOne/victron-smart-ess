@@ -1,118 +1,164 @@
 # Victron Smart ESS
 
-*Intelligent energy management for Home Assistant.*
+![Victron Smart ESS — battery with lightning bolt between cheap and expensive price bars](https://raw.githubusercontent.com/NickBootOne/victron-smart-ess/main/brand/icon.png)
 
-A Home Assistant custom integration that charges and discharges a Victron ESS battery
-based on dynamic energy prices, with a full GUI setup and a dashboard card. No YAML,
-template sensors, scripts or extra cards are needed.
+[![CI](https://github.com/NickBootOne/victron-smart-ess/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NickBootOne/victron-smart-ess/actions/workflows/ci.yml)
+[![Release](https://github.com/NickBootOne/victron-smart-ess/actions/workflows/release.yml/badge.svg)](https://github.com/NickBootOne/victron-smart-ess/actions/workflows/release.yml)
+[![GitHub release](https://img.shields.io/github/v/release/NickBootOne/victron-smart-ess?sort=date&display_name=tag)](https://github.com/NickBootOne/victron-smart-ess/releases/latest)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
 
-> **Status: early release.** It has been unit- and integration-tested, but
-> **not yet validated on a real installation**. New installations always start in
-> **simulation mode**: the plan and decisions are calculated and shown, but nothing is
-> written to your Victron system until you switch simulation off yourself.
+[Nederlandse handleiding](README.nl.md) · [Documentation](docs/) · [Issues](https://github.com/NickBootOne/victron-smart-ess/issues) · [Releases](https://github.com/NickBootOne/victron-smart-ess/releases)
+
+*Intelligent energy management for Home Assistant.* Charge and discharge a **Victron ESS** battery
+based on dynamic energy prices, entirely from the Home Assistant UI: no YAML, template sensors,
+scripts or extra cards. Current version: **2026.12.02**.
+
+> [!IMPORTANT]
+> Every new installation starts in **simulation mode**. The plan and decisions are calculated and
+> shown, but nothing is written to your Victron system until you confirm your installation limits
+> and switch simulation off yourself. The integration has been unit- and integration-tested, but
+> not yet validated on many real installations.
+
+### Icon visibility
+
+The README uses an absolute image URL so it also renders inside HACS. The integration ships its
+own icon in its local brand folder, which Home Assistant shows from **2026.3** onwards (a browser or
+app refresh may be needed after updating, because of image caching). Some HACS frontends still look
+up list icons in the public brands repository and cannot show icons provided by a custom
+integration; see [HACS issue #5171](https://github.com/hacs/integration/issues/5171). This is a HACS
+frontend limitation, not a missing image. The icon is an original design, not a Victron or Home
+Assistant logo.
 
 ## Features
 
-- **Guided setup.** Victron GX entities and the price sensor are detected
-  automatically and you confirm them. Each entity is explained: what it is, its unit,
-  whether it is required, and what you lose without it. Wrong domains or units and
-  conflicting writable entities are rejected.
-- **Native Zonneplan support.** Reads the Zonneplan ONE quarter-hour `forecast` directly,
-  including the 10,000,000 scaling and the provider's `return_price`. EPEX Spot and any
-  generic price sensor are also supported.
-- **Configurable tariff model.** Provider prices or a formula with VAT, markups, energy
-  tax, netting (*salderen*) up to a configurable end date, and feed-in fees or bonuses.
-- **Planner.** Today and tomorrow are planned in quarter hours. It picks the cheapest
-  charge quarters and the best sell quarters, and only sells when the margin beats
-  round-trip efficiency and wear cost. The margin is energy-matched, so one price spike
-  cannot justify hours of charging.
-- **Price rules.** An absolute cheap-price rule, and higher charge power at negative prices.
-- **Strategies:** balanced, maximum self-consumption, maximum trading, cheap charge only,
-  and manual.
-- **Control modes:** auto, normal ESS, force charge, force sell (time-limited) and off.
-  Auto charge and auto sell can each be switched off separately.
-- **Safety first:**
-  - Unknown or stale SoC blocks control; it is never treated as 0 %.
-  - Missing prices block trading; they are never treated as €0.
-  - An active Victron DESS blocks this integration.
-  - Write failures, setpoint read-back and battery temperature are checked.
-  - Problems are reported as Repairs issues and optional notifications.
-  - The normal setpoint is restored on unload.
-- **Dashboard card** with Overview, Planning (interactive chart, click a quarter for the
-  reasons, per-quarter overrides), Settings, History and Diagnostics tabs.
-  - Each tab can also be placed as a separate card.
-  - Light and dark themes; Dutch and English.
+- **Guided setup**: Victron GX entities and the price sensor are detected automatically and you
+  confirm them. Every field explains what the entity is, its unit, whether it is required and what
+  you lose without it. Wrong domains, wrong units and conflicting writable entities are rejected.
+- **Native Zonneplan ONE support** (quarter-hour forecast, including the 10,000,000 scaling and the
+  provider's feed-in `return_price`), plus **EPEX Spot** and any **generic price sensor**.
+- **Configurable tariff model**: provider prices or a formula with VAT, markups, energy tax, netting
+  (*salderen*) up to a configurable end date, and feed-in fees or bonus.
+- **Planning per quarter hour** for today and tomorrow: cheapest charge quarters, best sell quarters,
+  an energy-matched margin check (one price spike cannot justify hours of charging), an absolute
+  cheap-price rule and higher charge power at negative prices.
+- **Strategies**: balanced, maximum self-consumption, maximum trading, cheap charge only and manual;
+  blocked time windows and per-quarter overrides.
+- **Control modes**: auto, normal ESS, force charge, force sell (time-limited) and off. Automatic
+  charging and automatic selling can be switched off separately.
+- **Every decision is explained**: the card and entities show why a quarter was chosen or rejected.
+- **Dashboard card** with Overview, Planning (interactive chart), Settings, History and Diagnostics
+  tabs, a GUI editor, light/dark theme support and Dutch/English text.
+- English and Dutch configuration, entity names and card, following Home Assistant's language.
+
+## Safety
+
+- Unknown or stale SoC is never treated as 0 %, missing prices never as €0: control or trading is
+  blocked instead and the normal grid setpoint is restored.
+- An active Victron **Dynamic ESS** blocks all control; the integration never changes DESS mode, ESS
+  mode, BMS settings or other installation settings.
+- Write failures and setpoint read-back are checked. Problems appear under **Settings → Repairs**
+  and, optionally, as notifications.
+- Force modes stop after a configurable time or when the SoC limit is reached.
+
+Victron, the BMS and the protections of your electrical installation always take precedence.
+Software cannot guarantee safety actions when the connection to the GX device is lost. Check that
+your inverter, battery and grid connection are rated for the powers you configure.
+See [docs/safety.md](docs/safety.md).
 
 ## Requirements
 
-- Home Assistant 2026.1 or newer.
-- A Victron GX device integrated in Home Assistant, for example with the core
-  **Victron GX** (`victron_gx`) MQTT integration, exposing at least the battery SoC
-  sensor and a writable grid setpoint `number`.
-- ESS mode on the GX and **Dynamic ESS switched off** (the two cannot both control
-  the grid setpoint).
-- A price integration: Zonneplan ONE, EPEX Spot, or any sensor that has a forecast
-  attribute.
+- Home Assistant **2026.1 or newer** (icon in the UI from 2026.3).
+- A Victron GX device in Home Assistant, for example through the core **Victron GX** (`victron_gx`)
+  MQTT integration, exposing at least the battery SoC sensor and a writable grid setpoint `number`.
+- ESS mode on the GX and **Dynamic ESS switched off**.
+- A price integration: **Zonneplan ONE** (HACS), **EPEX Spot**, or any sensor with a price forecast
+  attribute. The Zonneplan integration in Home Assistant core has no forecast and cannot be used;
+  see [docs/zonneplan-pricing.md](docs/zonneplan-pricing.md).
 
 ## Installation
 
-### HACS (recommended)
-
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=NickBootOne&repository=victron-smart-ess&category=integration)
 
-Or add it manually:
+1. Open HACS → menu **⋮** → **Custom repositories**.
+2. Add `https://github.com/NickBootOne/victron-smart-ess` as type **Integration**.
+3. Search for **Victron Smart ESS**, open it and download it.
+4. Restart Home Assistant completely.
+5. Open **Settings → Devices & services → Add integration → Victron Smart ESS**.
 
-1. In HACS, open **⋮ → Custom repositories**.
-2. Add `https://github.com/NickBootOne/victron-smart-ess` with type **Integration**.
-3. Search for **Victron Smart ESS**, download it, and restart Home Assistant.
+New versions appear under **Settings → Updates**, with release notes in English and Dutch.
 
-New versions appear under **Settings → Updates**, with release notes.
+Manual installation: download `victron_smart_ess.zip` from the
+[latest release](https://github.com/NickBootOne/victron-smart-ess/releases/latest), unpack it into
+`/config/custom_components/victron_smart_ess/` (the folder must contain `manifest.json` directly)
+and restart Home Assistant.
 
-### Manual
+## Configuration
 
-1. Download `victron_smart_ess.zip` from the latest
-   [GitHub Release](https://github.com/NickBootOne/victron-smart-ess/releases).
-2. Unpack it into `<config>/custom_components/victron_smart_ess/`. The folder must contain
-   `manifest.json` directly.
-3. Restart Home Assistant.
+The wizard guides you through **price source → GX device and control method → measurements →
+installation limits → review**. Nothing is saved until you confirm the review step. Entity mapping,
+control method and limits can be changed later through **Configure**.
+See [docs/configuration.md](docs/configuration.md).
 
-## Setup
+| Control method | Victron path | Notes |
+|---|---|---|
+| Temporary (recommended) | `/Overrides/Setpoint` | RAM only, refreshed while active, normal setpoint written back when control stops |
+| Permanent | `/Settings/CGwacs/AcPowerSetPoint` | Stored in flash; written only on change and at most once per minute |
 
-1. Go to **Settings → Devices & services → Add integration → Victron Smart ESS**.
-2. Follow the wizard: **price source → GX device and control method → measurements →
-   installation limits → review**. See [docs/configuration.md](docs/configuration.md).
-3. Add the card: **Edit dashboard → Add card → Victron Smart ESS**. Choose the instance
-   and the view in the GUI editor.
-4. Watch the plan and decisions in simulation for at least a few days.
-5. To control the system for real:
-   - make sure the installation limits are correct and confirmed (in the integration's
-     **Configure** dialog);
-   - switch **Simulation** off.
+See [docs/victron-control.md](docs/victron-control.md).
 
-Entity mapping and limits can be changed later through **Configure**. Trading settings
-can be changed through the card's Settings tab, the integration's entities, or the
-`victron_smart_ess.update_settings` service.
+## Entities
+
+| Type | Entities |
+|---|---|
+| Sensor | Current action, decision reason, responsible controller, current buy/sell price, next charge, next sell, expected margin today, target grid setpoint, planning, safety status, available battery energy, price data status |
+| Binary sensor | Safety problem, active control, tomorrow's prices available |
+| Number | Charge/sell quarters per day, absolute cheap charge price, minimum trading margin, round-trip efficiency, battery wear cost, maximum charge SoC, restart charging SoC, minimum sell SoC, restart selling SoC, charge setpoint, sell power, normal grid setpoint |
+| Switch | Market trading, automatic charging, automatic selling, simulation mode |
+| Select | Control mode, trading strategy |
+| Button | Recalculate, reset settings to defaults, clear manual quarter overrides |
+
+Services: `victron_smart_ess.set_mode`, `set_slot_override`, `clear_overrides`, `recalculate` and
+`update_settings`. All settings are validated in one place, whichever way you change them.
+
+## Dashboard card
+
+The card is bundled with the integration and registered automatically; no separate resource or
+frontend repository is needed.
+
+1. Edit your dashboard → **Add card** → search for **Victron Smart ESS**.
+2. Pick the instance and the view (all tabs, or one of Overview, Planning, Settings, History,
+   Diagnostics) in the GUI editor.
+
+Click a quarter in the planning chart to see its prices, power, margin and the reasons it was chosen
+or rejected; admins can set an override there. See [docs/dashboard.md](docs/dashboard.md).
+
+## Diagnostics
+
+Download diagnostics from the integration menu under **Settings → Devices & services**. They contain
+the current plan, decision, safety issues, entity states and setpoint write history; the notify
+target and location are redacted. The card's Diagnostics tab shows the same information live.
 
 ## Documentation
 
-- [Configuration wizard](docs/configuration.md)
-- [Trading strategy and decisions](docs/trading-strategy.md)
-- [Zonneplan prices and tariff model](docs/zonneplan-pricing.md)
-- [Victron control (RAM vs permanent setpoint)](docs/victron-control.md)
-- [Safety](docs/safety.md)
-- [Dashboard card](docs/dashboard.md)
-- [Architecture](docs/architecture.md)
-- [Adding a price provider](docs/adding-providers.md)
-- [Development and releases](docs/development.md)
+[Configuration](docs/configuration.md) · [Trading strategy](docs/trading-strategy.md) ·
+[Zonneplan prices and tariffs](docs/zonneplan-pricing.md) · [Victron control](docs/victron-control.md) ·
+[Safety](docs/safety.md) · [Dashboard card](docs/dashboard.md) · [Architecture](docs/architecture.md) ·
+[Adding a price provider](docs/adding-providers.md) · [Development](docs/development.md)
 
-## Disclaimer
+## Development and releases
 
-This software controls a battery system that is connected to the grid. Use it at your own
-risk. Victron, the BMS and the protections of your electrical installation always take
-precedence. Software cannot guarantee safety actions when the connection to the GX device
-is lost. Check that your inverter, battery and grid connection are rated for the powers
-you configure.
+CI runs ruff, mypy, pytest (including Home Assistant integration tests), the frontend lint, type
+check, tests and build, Hassfest and HACS validation on every push and weekly.
 
-## License
+Versions follow **YEAR.MONTH.RELEASE_NUMBER** with two digits, for example `2026.12.02`: the last
+number is the release sequence within the month (Europe/Amsterdam), not the day. Release notes are
+written in [CHANGELOG.md](CHANGELOG.md) and appear in the Home Assistant/HACS update dialog.
+See [docs/development.md](docs/development.md).
 
-[MIT](LICENSE)
+## License and removal
+
+The code and the original project icon are distributed under the [MIT License](LICENSE). This is an
+independent community integration, not an official Victron Energy or Home Assistant product.
+
+To remove: delete the config entry in **Devices & services** (the normal grid setpoint is restored if
+the integration was controlling), uninstall via HACS, then restart Home Assistant.

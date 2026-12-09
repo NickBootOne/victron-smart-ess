@@ -25,6 +25,11 @@ PACKAGE = ROOT / "frontend" / "package.json"
 TS_VERSION = ROOT / "frontend" / "src" / "version.ts"
 PYPROJECT = ROOT / "pyproject.toml"
 CHANGELOG = ROOT / "CHANGELOG.md"
+# README version lines: (file, regex with one group around the version, template)
+READMES = [
+    (ROOT / "README.md", r"Current version: \*\*([^*]+)\*\*", "Current version: **{}**"),
+    (ROOT / "README.nl.md", r"Actuele versie: \*\*([^*]+)\*\*", "Actuele versie: **{}**"),
+]
 
 
 def is_valid(version: str) -> bool:
@@ -66,6 +71,13 @@ def current_versions() -> dict[str, str | None]:
         "frontend/src/version.ts": ts.group(1) if ts else None,
         "pyproject.toml": py.group(1) if py else None,
         "CHANGELOG.md (latest)": log.group(1) if log else None,
+        **{
+            path.name: (
+                m.group(1) if (m := re.search(rx, path.read_text(encoding="utf-8"))) else None
+            )
+            for path, rx, _ in READMES
+            if path.exists()
+        },
     }
 
 
@@ -95,6 +107,10 @@ def set_version(version: str) -> None:
         package["version"] = version
         PACKAGE.write_text(json.dumps(package, indent=2) + "\n", encoding="utf-8")
     TS_VERSION.write_text(f'export const VERSION = "{version}";\n', encoding="utf-8")
+    for path, rx, template in READMES:
+        if path.exists():
+            text = path.read_text(encoding="utf-8")
+            path.write_text(re.sub(rx, template.format(version), text), encoding="utf-8")
 
 
 def git_tags() -> list[str]:
