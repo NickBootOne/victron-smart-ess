@@ -1,0 +1,573 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Energieprijsprovider",
+        "description": "Kies waar de prijzen vandaan komen. Zonneplan wordt rechtstreeks gelezen uit de kwartiertariefsensor van de Zonneplan ONE-integratie (`forecast`-attribuut) – geen extra integraties of template-sensoren nodig.",
+        "data": {
+          "name": "Naam",
+          "provider": "Provider",
+          "price_entity": "Prijsentiteit",
+          "sell_price_entity": "Afzonderlijke verkoopprijsentiteit"
+        },
+        "data_description": {
+          "name": "Naam van deze installatie (zichtbaar bij het apparaat en op de kaart).",
+          "provider": "Zonneplan, EPEX Spot of een willekeurige prijssensor.",
+          "price_entity": "VERPLICHT · `sensor`. Zonneplan: `sensor.zonneplan_current_quarter_hourly_electricity_tariff`. EPEX Spot: de Market Price-sensor. Moet een prognose voor komende kwartieren bevatten.",
+          "sell_price_entity": "Optioneel · `sensor`. Alleen als je terugleverprijs uit een andere sensor komt. Wordt gebruikt als terugleverprijs van de provider."
+        }
+      },
+      "provider_options": {
+        "title": "Details prijsbron",
+        "description": "Geef aan hoe de prijsentiteit gelezen moet worden. Marktprijzen worden met het tariefmodel omgerekend naar inkoop-/verkoopprijzen (belastingen, opslagen – instelbaar in de dashboardinstellingen).",
+        "data": {
+          "price_kind": "Prijstype",
+          "forecast_attribute": "Prognose-attribuut/attributen",
+          "start_key": "Sleutel starttijd",
+          "end_key": "Sleutel eindtijd",
+          "value_key": "Sleutel waarde",
+          "scale": "Schaalfactor naar EUR/kWh"
+        },
+        "data_description": {
+          "price_kind": "Marktprijs (vereist belasting/opslag-instellingen) of all-in consumentenprijs.",
+          "forecast_attribute": "Attribuut met een prijslijst, bijv. `raw_today, raw_tomorrow` (Nord Pool). Kommagescheiden.",
+          "start_key": "Sleutel van de starttijd per item (standaard `start`).",
+          "end_key": "Sleutel van de eindtijd (standaard `end`; 1 uur indien ontbrekend).",
+          "value_key": "Sleutel van de prijs (standaard `value`).",
+          "scale": "Alleen als de eenheid niet herkend wordt, bijv. 0,01 voor ct/kWh."
+        }
+      },
+      "victron": {
+        "title": "Victron-aansturing",
+        "description": "Entiteiten zijn waar mogelijk automatisch herkend – controleer ieder veld. Schrijfbare entiteiten worden alleen in actieve modus beschreven; de integratie start in simulatiemodus.",
+        "data": {
+          "gx_device": "Victron GX-apparaat",
+          "control_method": "Aansturingsmethode",
+          "battery_soc": "Accu-laadtoestand (gecombineerde SoC)",
+          "grid_setpoint_temporary": "Tijdelijk AC-gridsetpoint (RAM)",
+          "grid_setpoint_permanent": "Permanent AC-vermogenssetpoint",
+          "dess_mode": "DESS-modus",
+          "ess_mode": "ESS-modus",
+          "max_feed_in": "ESS maximaal terugleververmogen",
+          "max_discharge": "Maximaal ontlaadvermogen"
+        },
+        "data_description": {
+          "gx_device": "Optioneel: beperkt automatische herkenning tot dit GX-apparaat.",
+          "control_method": "Tijdelijk (RAM, aanbevolen) schrijft de hub4-override en raakt het flashgeheugen niet. Permanent schrijft het normale ESS-setpoint in flash – alleen als de tijdelijke entiteit niet beschikbaar is. Later te wijzigen.",
+          "battery_soc": "VERPLICHT · lezen · `sensor`, eenheid %. Gecombineerde accu-SoC zoals de GX die meldt. Voorbeeld: `sensor.gx_device_dc_battery_charge` (Victron GX: systeemapparaat → 'DC battery charge'). Zonder deze entiteit werkt niets: onbekende SoC blokkeert alle aansturing.",
+          "grid_setpoint_temporary": "Aanbevolen · SCHRIJVEN · `number`, eenheid W. Victron hub4 `/Overrides/Setpoint`, in RAM (geen slijtage van flashgeheugen). Victron GX-integratie: 'AC grid setpoint' – vaak standaard uitgeschakeld: Instellingen → Apparaten → GX-apparaat → entiteiten → inschakelen. Toont 'onbekend' zolang niet actief; dat is normaal. Niet te combineren met Dynamic ESS. Verplicht voor de tijdelijke aansturingsmethode.",
+          "grid_setpoint_permanent": "Optioneel · SCHRIJVEN alleen bij permanente methode · `number`, eenheid W. `/Settings/CGwacs/AcPowerSetPoint` – het normale ESS-gridsetpoint, opgeslagen in flash. Voorbeeld: `number.gx_device_ac_power_setpoint` (Victron GX: 'Grid setpoint'). Bij de tijdelijke methode alleen ter informatie.",
+          "dess_mode": "Sterk aanbevolen · lezen · `select`. Voorbeeld: `select.gx_device_dess_mode`. Detecteert Victron Dynamic ESS; als DESS actief is schrijft deze integratie nooit setpoints. Zonder deze entiteit is de conflictcontrole uitgeschakeld.",
+          "ess_mode": "Optioneel · lezen · `select`. Voorbeeld: `select.gx_device_ess_mode`. Getoond op het dashboard; wordt nooit automatisch gewijzigd.",
+          "max_feed_in": "Optioneel · lezen · `number`/`sensor`, eenheid W. Victron GX: 'ESS maximum feed-in'. Getoond als actieve begrenzing; wordt niet geschreven.",
+          "max_discharge": "Optioneel · lezen · `number`/`sensor`, eenheid W. Victron GX: 'Maximum discharge power'. Getoond als actieve begrenzing; wordt niet geschreven."
+        }
+      },
+      "measurements": {
+        "title": "Metingen (optioneel)",
+        "description": "Optionele sensoren. Functies waarvoor een sensor ontbreekt worden uitgeschakeld en op het dashboard toegelicht.",
+        "data": {
+          "battery_power": "Accuvermogen",
+          "grid_power": "Netvermogen (import/export)",
+          "pv_power": "Zonneproductie",
+          "ev_charger_power": "Laadpaalvermogen",
+          "grid_import_energy": "Netimportmeter (totaal)",
+          "grid_export_energy": "Netexportmeter (totaal)",
+          "battery_soc_individual": "Individuele accu-SoC (meerdere)",
+          "charge_current_limit": "BMS laadstroomlimiet (CCL)",
+          "discharge_current_limit": "BMS ontlaadstroomlimiet (DCL)",
+          "battery_voltage": "Accuspanning",
+          "battery_temperature": "Accutemperatuur"
+        },
+        "data_description": {
+          "battery_power": "Optioneel · lezen · `sensor`, W of kW, positief = laden. Voorbeeld: `sensor.gx_device_dc_battery_power`. Nodig voor accu-throughput in de historie; toont het werkelijke accuvermogen naast het setpoint.",
+          "grid_power": "Optioneel · lezen · `sensor`, W of kW, positief = import. Voorbeeld: `sensor.3_fase_meter_meterkast_power`. Bewaking en toekomstige dynamische netbegrenzing.",
+          "pv_power": "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_pv_huawei_vermogen`. Getoond op het dashboard.",
+          "ev_charger_power": "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_laadpaal_vermogen`. Getoond op het dashboard; voorbereid op netcapaciteitsbeheer.",
+          "grid_import_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van ingekochte energie/kosten.",
+          "grid_export_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van teruglevering/opbrengsten.",
+          "battery_soc_individual": "Optioneel · lezen · `sensor`, %. Voor parallelle accu's: laden gebruikt de HOOGSTE, verkopen de LAAGSTE individuele SoC. Wordt er één onbeschikbaar, dan wordt handelen geblokkeerd.",
+          "charge_current_limit": "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet (met accuspanning). De BMS blijft altijd leidend.",
+          "discharge_current_limit": "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet.",
+          "battery_voltage": "Optioneel · lezen · `sensor`, V. Rekent CCL/DCL om naar watt voor weergave.",
+          "battery_temperature": "Optioneel · lezen · `sensor`, °C. Buiten het ingestelde bereik wordt handelen geblokkeerd."
+        }
+      },
+      "limits": {
+        "title": "Installatielimieten",
+        "description": "Vul de ECHTE limieten van je installatie in (omvormers, hoofdzekering, netaansluiting). Setpoints worden altijd hierop begrensd. Victron-/BMS-beveiligingen blijven leidend. Actieve aansturing is pas mogelijk nadat je deze limieten bevestigt.",
+        "data": {
+          "battery_capacity_kwh": "Bruikbare accucapaciteit",
+          "max_charge_power_w": "Maximaal laadsetpoint",
+          "max_discharge_power_w": "Maximaal verkoopvermogen",
+          "max_grid_import_w": "Maximale netimport",
+          "max_grid_export_w": "Maximale netexport",
+          "confirmed": "Ik bevestig dat deze limieten veilig zijn voor mijn installatie"
+        },
+        "data_description": {
+          "battery_capacity_kwh": "Totale bruikbare capaciteit van alle accu's, bijv. 32 kWh.",
+          "max_charge_power_w": "Hoogste importsetpoint dat tijdens laden geschreven wordt.",
+          "max_discharge_power_w": "Hoogste export die bij verkopen gevraagd wordt.",
+          "max_grid_import_w": "Limiet van je netaansluiting/hoofdzekering voor import.",
+          "max_grid_export_w": "Toegestane teruglevering van je netaansluiting.",
+          "confirmed": "Zonder bevestiging blijft de integratie in simulatie."
+        }
+      },
+      "review": {
+        "title": "Controle",
+        "description": "Controleer de gekozen entiteiten:\n\n{table}\n\n✅ in orde · ⚠️ controleren · ⛔ probleem · ➖ optioneel, niet gebruikt.\n\nDe integratie start in **simulatiemodus**: alles wordt berekend maar er wordt niets naar Victron geschreven tot je de simulatie uitschakelt."
+      }
+    },
+    "error": {
+      "entity_not_found": "Entiteit niet gevonden.",
+      "no_price_data": "Geen bruikbare prijsprognose gevonden in deze entiteit voor de gekozen provider.",
+      "wrong_domain": "Verkeerd type entiteit voor dit veld.",
+      "wrong_unit": "Onverwachte eenheid voor dit veld.",
+      "writable_conflict": "Deze schrijfbare entiteit wordt al voor een andere functie gebruikt.",
+      "setpoint_required": "De gekozen aansturingsmethode vereist deze setpoint-entiteit."
+    },
+    "abort": {
+      "already_configured": "Al geconfigureerd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Energieprijsprovider",
+        "description": "Kies waar de prijzen vandaan komen. Zonneplan wordt rechtstreeks gelezen uit de kwartiertariefsensor van de Zonneplan ONE-integratie (`forecast`-attribuut) – geen extra integraties of template-sensoren nodig.",
+        "data": {
+          "provider": "Provider",
+          "price_entity": "Prijsentiteit",
+          "sell_price_entity": "Afzonderlijke verkoopprijsentiteit"
+        },
+        "data_description": {
+          "provider": "Zonneplan, EPEX Spot of een willekeurige prijssensor.",
+          "price_entity": "VERPLICHT · `sensor`. Zonneplan: `sensor.zonneplan_current_quarter_hourly_electricity_tariff`. EPEX Spot: de Market Price-sensor. Moet een prognose voor komende kwartieren bevatten.",
+          "sell_price_entity": "Optioneel · `sensor`. Alleen als je terugleverprijs uit een andere sensor komt. Wordt gebruikt als terugleverprijs van de provider."
+        }
+      },
+      "provider_options": {
+        "title": "Details prijsbron",
+        "description": "Geef aan hoe de prijsentiteit gelezen moet worden. Marktprijzen worden met het tariefmodel omgerekend naar inkoop-/verkoopprijzen (belastingen, opslagen – instelbaar in de dashboardinstellingen).",
+        "data": {
+          "price_kind": "Prijstype",
+          "forecast_attribute": "Prognose-attribuut/attributen",
+          "start_key": "Sleutel starttijd",
+          "end_key": "Sleutel eindtijd",
+          "value_key": "Sleutel waarde",
+          "scale": "Schaalfactor naar EUR/kWh"
+        },
+        "data_description": {
+          "price_kind": "Marktprijs (vereist belasting/opslag-instellingen) of all-in consumentenprijs.",
+          "forecast_attribute": "Attribuut met een prijslijst, bijv. `raw_today, raw_tomorrow` (Nord Pool). Kommagescheiden.",
+          "start_key": "Sleutel van de starttijd per item (standaard `start`).",
+          "end_key": "Sleutel van de eindtijd (standaard `end`; 1 uur indien ontbrekend).",
+          "value_key": "Sleutel van de prijs (standaard `value`).",
+          "scale": "Alleen als de eenheid niet herkend wordt, bijv. 0,01 voor ct/kWh."
+        }
+      },
+      "victron": {
+        "title": "Victron-aansturing",
+        "description": "Entiteiten zijn waar mogelijk automatisch herkend – controleer ieder veld. Schrijfbare entiteiten worden alleen in actieve modus beschreven; de integratie start in simulatiemodus.",
+        "data": {
+          "gx_device": "Victron GX-apparaat",
+          "control_method": "Aansturingsmethode",
+          "battery_soc": "Accu-laadtoestand (gecombineerde SoC)",
+          "grid_setpoint_temporary": "Tijdelijk AC-gridsetpoint (RAM)",
+          "grid_setpoint_permanent": "Permanent AC-vermogenssetpoint",
+          "dess_mode": "DESS-modus",
+          "ess_mode": "ESS-modus",
+          "max_feed_in": "ESS maximaal terugleververmogen",
+          "max_discharge": "Maximaal ontlaadvermogen"
+        },
+        "data_description": {
+          "gx_device": "Optioneel: beperkt automatische herkenning tot dit GX-apparaat.",
+          "control_method": "Tijdelijk (RAM, aanbevolen) schrijft de hub4-override en raakt het flashgeheugen niet. Permanent schrijft het normale ESS-setpoint in flash – alleen als de tijdelijke entiteit niet beschikbaar is. Later te wijzigen.",
+          "battery_soc": "VERPLICHT · lezen · `sensor`, eenheid %. Gecombineerde accu-SoC zoals de GX die meldt. Voorbeeld: `sensor.gx_device_dc_battery_charge` (Victron GX: systeemapparaat → 'DC battery charge'). Zonder deze entiteit werkt niets: onbekende SoC blokkeert alle aansturing.",
+          "grid_setpoint_temporary": "Aanbevolen · SCHRIJVEN · `number`, eenheid W. Victron hub4 `/Overrides/Setpoint`, in RAM (geen slijtage van flashgeheugen). Victron GX-integratie: 'AC grid setpoint' – vaak standaard uitgeschakeld: Instellingen → Apparaten → GX-apparaat → entiteiten → inschakelen. Toont 'onbekend' zolang niet actief; dat is normaal. Niet te combineren met Dynamic ESS. Verplicht voor de tijdelijke aansturingsmethode.",
+          "grid_setpoint_permanent": "Optioneel · SCHRIJVEN alleen bij permanente methode · `number`, eenheid W. `/Settings/CGwacs/AcPowerSetPoint` – het normale ESS-gridsetpoint, opgeslagen in flash. Voorbeeld: `number.gx_device_ac_power_setpoint` (Victron GX: 'Grid setpoint'). Bij de tijdelijke methode alleen ter informatie.",
+          "dess_mode": "Sterk aanbevolen · lezen · `select`. Voorbeeld: `select.gx_device_dess_mode`. Detecteert Victron Dynamic ESS; als DESS actief is schrijft deze integratie nooit setpoints. Zonder deze entiteit is de conflictcontrole uitgeschakeld.",
+          "ess_mode": "Optioneel · lezen · `select`. Voorbeeld: `select.gx_device_ess_mode`. Getoond op het dashboard; wordt nooit automatisch gewijzigd.",
+          "max_feed_in": "Optioneel · lezen · `number`/`sensor`, eenheid W. Victron GX: 'ESS maximum feed-in'. Getoond als actieve begrenzing; wordt niet geschreven.",
+          "max_discharge": "Optioneel · lezen · `number`/`sensor`, eenheid W. Victron GX: 'Maximum discharge power'. Getoond als actieve begrenzing; wordt niet geschreven."
+        }
+      },
+      "measurements": {
+        "title": "Metingen (optioneel)",
+        "description": "Optionele sensoren. Functies waarvoor een sensor ontbreekt worden uitgeschakeld en op het dashboard toegelicht.",
+        "data": {
+          "battery_power": "Accuvermogen",
+          "grid_power": "Netvermogen (import/export)",
+          "pv_power": "Zonneproductie",
+          "ev_charger_power": "Laadpaalvermogen",
+          "grid_import_energy": "Netimportmeter (totaal)",
+          "grid_export_energy": "Netexportmeter (totaal)",
+          "battery_soc_individual": "Individuele accu-SoC (meerdere)",
+          "charge_current_limit": "BMS laadstroomlimiet (CCL)",
+          "discharge_current_limit": "BMS ontlaadstroomlimiet (DCL)",
+          "battery_voltage": "Accuspanning",
+          "battery_temperature": "Accutemperatuur"
+        },
+        "data_description": {
+          "battery_power": "Optioneel · lezen · `sensor`, W of kW, positief = laden. Voorbeeld: `sensor.gx_device_dc_battery_power`. Nodig voor accu-throughput in de historie; toont het werkelijke accuvermogen naast het setpoint.",
+          "grid_power": "Optioneel · lezen · `sensor`, W of kW, positief = import. Voorbeeld: `sensor.3_fase_meter_meterkast_power`. Bewaking en toekomstige dynamische netbegrenzing.",
+          "pv_power": "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_pv_huawei_vermogen`. Getoond op het dashboard.",
+          "ev_charger_power": "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_laadpaal_vermogen`. Getoond op het dashboard; voorbereid op netcapaciteitsbeheer.",
+          "grid_import_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van ingekochte energie/kosten.",
+          "grid_export_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van teruglevering/opbrengsten.",
+          "battery_soc_individual": "Optioneel · lezen · `sensor`, %. Voor parallelle accu's: laden gebruikt de HOOGSTE, verkopen de LAAGSTE individuele SoC. Wordt er één onbeschikbaar, dan wordt handelen geblokkeerd.",
+          "charge_current_limit": "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet (met accuspanning). De BMS blijft altijd leidend.",
+          "discharge_current_limit": "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet.",
+          "battery_voltage": "Optioneel · lezen · `sensor`, V. Rekent CCL/DCL om naar watt voor weergave.",
+          "battery_temperature": "Optioneel · lezen · `sensor`, °C. Buiten het ingestelde bereik wordt handelen geblokkeerd."
+        }
+      },
+      "limits": {
+        "title": "Installatielimieten",
+        "description": "Vul de ECHTE limieten van je installatie in (omvormers, hoofdzekering, netaansluiting). Setpoints worden altijd hierop begrensd. Victron-/BMS-beveiligingen blijven leidend. Actieve aansturing is pas mogelijk nadat je deze limieten bevestigt.",
+        "data": {
+          "battery_capacity_kwh": "Bruikbare accucapaciteit",
+          "max_charge_power_w": "Maximaal laadsetpoint",
+          "max_discharge_power_w": "Maximaal verkoopvermogen",
+          "max_grid_import_w": "Maximale netimport",
+          "max_grid_export_w": "Maximale netexport",
+          "confirmed": "Ik bevestig dat deze limieten veilig zijn voor mijn installatie"
+        },
+        "data_description": {
+          "battery_capacity_kwh": "Totale bruikbare capaciteit van alle accu's, bijv. 32 kWh.",
+          "max_charge_power_w": "Hoogste importsetpoint dat tijdens laden geschreven wordt.",
+          "max_discharge_power_w": "Hoogste export die bij verkopen gevraagd wordt.",
+          "max_grid_import_w": "Limiet van je netaansluiting/hoofdzekering voor import.",
+          "max_grid_export_w": "Toegestane teruglevering van je netaansluiting.",
+          "confirmed": "Zonder bevestiging blijft de integratie in simulatie."
+        }
+      },
+      "review": {
+        "title": "Controle",
+        "description": "Controleer de gekozen entiteiten:\n\n{table}\n\n✅ in orde · ⚠️ controleren · ⛔ probleem · ➖ optioneel, niet gebruikt.\n\nDe integratie start in **simulatiemodus**: alles wordt berekend maar er wordt niets naar Victron geschreven tot je de simulatie uitschakelt."
+      }
+    },
+    "error": {
+      "entity_not_found": "Entiteit niet gevonden.",
+      "no_price_data": "Geen bruikbare prijsprognose gevonden in deze entiteit voor de gekozen provider.",
+      "wrong_domain": "Verkeerd type entiteit voor dit veld.",
+      "wrong_unit": "Onverwachte eenheid voor dit veld.",
+      "writable_conflict": "Deze schrijfbare entiteit wordt al voor een andere functie gebruikt.",
+      "setpoint_required": "De gekozen aansturingsmethode vereist deze setpoint-entiteit."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "current_action": {
+        "name": "Huidige actie",
+        "state": {
+          "charge": "Laden",
+          "sell": "Verkopen",
+          "idle": "Normaal ESS",
+          "none": "Geen aansturing"
+        }
+      },
+      "decision_reason": {
+        "name": "Beslisreden"
+      },
+      "controller": {
+        "name": "Verantwoordelijke controller",
+        "state": {
+          "victron_smart_ess": "Victron Smart ESS",
+          "victron_ess": "Victron ESS (normaal)",
+          "manual": "Handmatige actie",
+          "dess": "Victron Dynamic ESS"
+        }
+      },
+      "current_buy_price": {
+        "name": "Actuele inkoopprijs"
+      },
+      "current_sell_price": {
+        "name": "Actuele terugleverprijs"
+      },
+      "next_charge": {
+        "name": "Volgende laadactie"
+      },
+      "next_sell": {
+        "name": "Volgende verkoopactie"
+      },
+      "expected_margin": {
+        "name": "Verwachte marge vandaag"
+      },
+      "target_grid_setpoint": {
+        "name": "Gewenst gridsetpoint"
+      },
+      "planning": {
+        "name": "Planning"
+      },
+      "safety_status": {
+        "name": "Veiligheidsstatus",
+        "state": {
+          "ok": "OK",
+          "warning": "Waarschuwing",
+          "trading_blocked": "Handel geblokkeerd",
+          "blocked": "Aansturing geblokkeerd"
+        }
+      },
+      "available_energy": {
+        "name": "Beschikbare accu-energie"
+      },
+      "price_status": {
+        "name": "Status prijsgegevens"
+      }
+    },
+    "binary_sensor": {
+      "safety_problem": {
+        "name": "Veiligheidsprobleem"
+      },
+      "control_active": {
+        "name": "Actieve aansturing"
+      },
+      "tomorrow_prices": {
+        "name": "Prijzen voor morgen beschikbaar"
+      }
+    },
+    "number": {
+      "charge_quarters": {
+        "name": "Laadkwartieren per dag"
+      },
+      "sell_quarters": {
+        "name": "Verkoopkwartieren per dag"
+      },
+      "absolute_charge_price": {
+        "name": "Absolute goedkope laadprijs"
+      },
+      "minimum_margin": {
+        "name": "Minimale handelsmarge"
+      },
+      "round_trip_efficiency": {
+        "name": "Round-trip-rendement"
+      },
+      "battery_wear_cost": {
+        "name": "Accuslijtagekosten"
+      },
+      "maximum_soc": {
+        "name": "Maximale laad-SoC"
+      },
+      "restart_charge_soc": {
+        "name": "Herstart laden onder SoC"
+      },
+      "minimum_discharge_soc": {
+        "name": "Minimale verkoop-SoC"
+      },
+      "restart_sell_soc": {
+        "name": "Herstart verkopen vanaf SoC"
+      },
+      "charge_power": {
+        "name": "Laadsetpoint"
+      },
+      "discharge_power": {
+        "name": "Verkoopvermogen"
+      },
+      "normal_setpoint": {
+        "name": "Normaal gridsetpoint"
+      }
+    },
+    "switch": {
+      "market_trading": {
+        "name": "Markthandel"
+      },
+      "auto_sell": {
+        "name": "Automatisch verkopen"
+      },
+      "auto_charge": {
+        "name": "Automatisch laden"
+      },
+      "simulation": {
+        "name": "Simulatiemodus"
+      }
+    },
+    "select": {
+      "control_mode": {
+        "name": "Bedrijfsmodus",
+        "state": {
+          "auto": "Automatisch",
+          "normal_ess": "Normaal ESS",
+          "force_charge": "Geforceerd laden",
+          "force_sell": "Geforceerd verkopen",
+          "off": "Uitgeschakeld"
+        }
+      },
+      "trading_strategy": {
+        "name": "Handelsstrategie",
+        "state": {
+          "max_self_consumption": "Maximaal eigen verbruik",
+          "balanced": "Gebalanceerd",
+          "max_trading": "Maximale markthandel",
+          "cheap_charge_only": "Alleen goedkoop inkopen",
+          "manual": "Volledig handmatig"
+        }
+      }
+    },
+    "button": {
+      "recalculate": {
+        "name": "Herberekenen"
+      },
+      "reset_settings": {
+        "name": "Standaardinstellingen herstellen"
+      },
+      "clear_overrides": {
+        "name": "Handmatige kwartieraanpassingen wissen"
+      }
+    }
+  },
+  "selector": {
+    "control_mode": {
+      "options": {
+        "auto": "Automatisch",
+        "normal_ess": "Normaal ESS",
+        "force_charge": "Geforceerd laden",
+        "force_sell": "Geforceerd verkopen",
+        "off": "Uitgeschakeld"
+      }
+    },
+    "strategy": {
+      "options": {
+        "max_self_consumption": "Maximaal eigen verbruik",
+        "balanced": "Gebalanceerd",
+        "max_trading": "Maximale markthandel",
+        "cheap_charge_only": "Alleen goedkoop inkopen",
+        "manual": "Volledig handmatig"
+      }
+    },
+    "provider": {
+      "options": {
+        "zonneplan": "Zonneplan (native, Zonneplan ONE-integratie)",
+        "epex_spot": "EPEX Spot (EPEX Spot-integratie)",
+        "generic": "Generieke prijssensor"
+      }
+    },
+    "price_kind": {
+      "options": {
+        "market": "Marktprijs (tariefformule toepassen)",
+        "consumer": "All-in consumentenprijs"
+      }
+    },
+    "control_method": {
+      "options": {
+        "temporary": "Tijdelijk setpoint in RAM (aanbevolen)",
+        "permanent": "Permanent setpoint (flash, begrensd)"
+      }
+    },
+    "slot_action": {
+      "options": {
+        "auto": "Automatisch",
+        "charge": "Laden",
+        "sell": "Verkopen",
+        "idle": "Normaal ESS",
+        "block": "Blokkeren"
+      }
+    }
+  },
+  "issues": {
+    "dess_active": {
+      "title": "Victron Dynamic ESS is actief",
+      "description": "{title}: Victron Dynamic ESS (DESS) is actief. Victron Smart ESS schrijft geen setpoints zolang DESS de regie heeft. Schakel DESS uit op de GX als deze integratie moet aansturen, of schakel de DESS-controle uit in de instellingen als je het zeker weet."
+    },
+    "write_failures": {
+      "title": "Schrijven van het gridsetpoint mislukt",
+      "description": "{title}: schrijven naar {entity} is herhaaldelijk mislukt. Actieve aansturing is gestopt. Controleer de verbinding met de Victron GX en of de entiteit ingeschakeld is."
+    },
+    "readback_mismatch": {
+      "title": "Terugmelding gridsetpoint wijkt af",
+      "description": "{title}: {entity} meldt niet de geschreven waarde terug. Mogelijk schrijft een andere controller (Node-RED, DESS, automation) ook. Actieve aansturing is gestopt."
+    },
+    "setpoint_entity_unavailable": {
+      "title": "Gridsetpoint-entiteit niet beschikbaar",
+      "description": "{title}: {entity} is niet beschikbaar. Actieve aansturing is geblokkeerd tot de entiteit weer beschikbaar is."
+    },
+    "price_entity_missing": {
+      "title": "Prijsentiteit niet gevonden",
+      "description": "{title}: de prijsentiteit {entity} bestaat niet. Configureer de integratie opnieuw."
+    },
+    "entities_missing": {
+      "title": "Geconfigureerde entiteiten niet gevonden",
+      "description": "{title}: deze entiteiten bestaan niet (hernoemd of verwijderd?): {entities}. Open de integratie-opties om ze opnieuw te kiezen."
+    }
+  },
+  "exceptions": {
+    "invalid_settings": {
+      "message": "Ongeldige instellingen: {errors}"
+    },
+    "entry_not_found": {
+      "message": "Geen geladen Victron Smart ESS-configuratie gevonden."
+    }
+  },
+  "services": {
+    "set_mode": {
+      "name": "Bedrijfsmodus instellen",
+      "description": "Wijzig de bedrijfsmodus. Geforceerde modi stoppen na de duur, bij de SoC-grens of bij een veiligheidsprobleem.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Installatie",
+          "description": "Installatie"
+        },
+        "mode": {
+          "name": "Modus",
+          "description": "Modus"
+        },
+        "duration": {
+          "name": "Duur",
+          "description": "Duur"
+        }
+      }
+    },
+    "set_slot_override": {
+      "name": "Kwartier aanpassen",
+      "description": "Stel handmatig de actie van één kwartier in of blokkeer het.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Installatie",
+          "description": "Installatie"
+        },
+        "start": {
+          "name": "Start kwartier",
+          "description": "Start kwartier"
+        },
+        "action": {
+          "name": "Actie",
+          "description": "Actie"
+        }
+      }
+    },
+    "clear_overrides": {
+      "name": "Aanpassingen wissen",
+      "description": "Verwijder alle handmatige kwartieraanpassingen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Installatie",
+          "description": "Installatie"
+        }
+      }
+    },
+    "recalculate": {
+      "name": "Herberekenen",
+      "description": "Bereken de planning nu opnieuw.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Installatie",
+          "description": "Installatie"
+        }
+      }
+    },
+    "update_settings": {
+      "name": "Instellingen bijwerken",
+      "description": "Wijzig handelsinstellingen (gevalideerd).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Installatie",
+          "description": "Installatie"
+        },
+        "settings": {
+          "name": "Instellingen",
+          "description": "Instellingen"
+        }
+      }
+    }
+  }
+}

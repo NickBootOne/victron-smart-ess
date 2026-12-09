@@ -1,0 +1,690 @@
+"""Coordinator: reads Home Assistant states, runs the engine, applies safety and actuates.
+
+Contains orchestration only. Trading math lives in ``engine/``; safety rules in ``safety/``.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_change,
+    async_track_time_interval,
+)
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_CONTROL_METHOD,
+    CONF_ENTITIES,
+    CONF_LIMITS,
+    CONF_PRICE_ENTITY,
+    CONF_PROVIDER,
+    CONF_PROVIDER_OPTIONS,
+    CONF_SELL_PRICE_ENTITY,
+    CONTROL_PERMANENT,
+    CONTROL_TEMPORARY,
+    DOMAIN,
+    UPDATE_INTERVAL_S,
+    VERSION,
+)
+from .engine.decision import Decision, DecisionInput, decide
+from .engine.models import Action, Plan
+from .engine.planner import PlanInput, build_plan, slot_key
+from .engine.settings import ControlMode, InstallationLimits, Settings
+from .engine.tariff import apply_tariff
+from .notifications import Notifier
+from .providers import merge_sell_prices, parse_prices
+from .safety.checks import Reading, SafetyInput, SafetyResult, Severity, evaluate
+from .storage.history import HistoryTracker, Sample
+from .storage.settings import SettingsManager
+from .victron.actuator import SetpointActuator
+from .victron.catalog import ROLES
+
+_LOGGER = logging.getLogger(__name__)
+
+UNAVAILABLE = ("unavailable", "unknown", "none", "")
+POWER_FACTORS = {"W": 1.0, "kW": 1000.0, "MW": 1_000_000.0}
+ENERGY_FACTORS = {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0}
+
+type VictronSmartEssConfigEntry = ConfigEntry[VictronSmartEssCoordinator]
+
+
+@dataclass(slots=True)
+class Snapshot:
+    """Everything entities and the card need, computed once per update."""
+
+    now: datetime
+    plan: Plan | None
+    decision: Decision
+    safety: SafetyResult
+    readings: dict[str, Any]
+    prices: dict[str, Any]
+    executed: dict[str, str] = field(default_factory=dict)
+
+
+def limits_from_entry(entry: ConfigEntry) -> InstallationLimits:
+    data = {**entry.data, **entry.options}
+    raw = data.get(CONF_LIMITS) or {}
+    return InstallationLimits(
+        battery_capacity_kwh=float(raw.get("battery_capacity_kwh", 0) or 0),
+        max_charge_power_w=int(raw.get("max_charge_power_w", 0) or 0),
+        max_discharge_power_w=int(raw.get("max_discharge_power_w", 0) or 0),
+        max_grid_import_w=int(raw.get("max_grid_import_w", 0) or 0),
+        max_grid_export_w=int(raw.get("max_grid_export_w", 0) or 0),
+        confirmed=bool(raw.get("confirmed", False)),
+    )
+
+
+class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_{entry.entry_id}",
+            update_interval=timedelta(seconds=UPDATE_INTERVAL_S),
+            always_update=True,
+        )
+        self.entry = entry
+        config = {**entry.data, **entry.options}
+        self.provider: str = config[CONF_PROVIDER]
+        self.price_entity: str = config[CONF_PRICE_ENTITY]
+        self.sell_price_entity: str | None = config.get(CONF_SELL_PRICE_ENTITY) or None
+        self.provider_options: dict[str, Any] = dict(config.get(CONF_PROVIDER_OPTIONS) or {})
+        self.entities: dict[str, Any] = dict(config.get(CONF_ENTITIES) or {})
+        self.control_method: str = config.get(CONF_CONTROL_METHOD, CONTROL_TEMPORARY)
+        self.limits = limits_from_entry(entry)
+        self.settings_manager = SettingsManager(hass, entry.entry_id, self.limits)
+        self.history = HistoryTracker(hass, entry.entry_id)
+        setpoint_role = (
+            "grid_setpoint_permanent"
+            if self.control_method == CONTROL_PERMANENT
+            else "grid_setpoint_temporary"
+        )
+        self.actuator = SetpointActuator(
+            hass, self.control_method, self.entities.get(setpoint_role)
+        )
+        self.notifier = Notifier(hass)
+        self.last_action: Action = Action.IDLE
+        self.executed: dict[str, str] = {}
+        self.last_error: str | None = None
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._refresh_unsub: CALLBACK_TYPE | None = None
+        self._issues: set[str] = set()
+        self._shut_down = False
+
+    # ------------------------------------------------------------ lifecycle
+    @property
+    def settings(self) -> Settings:
+        return self.settings_manager.settings
+
+    async def async_setup(self) -> None:
+        await self.settings_manager.async_load()
+        await self.history.async_load()
+        runtime = self.settings_manager.runtime
+        try:
+            self.last_action = Action(runtime.get("last_action", "idle"))
+        except ValueError:
+            self.last_action = Action.IDLE
+        # After a restart the integration does not assume it still holds a target; the
+        # first cycle re-evaluates and writes as needed (unless simulation).
+        self.executed = dict(runtime.get("executed", {}))
+        self._unsubs.append(self.settings_manager.add_listener(self._on_settings_changed))
+        watched = [self.price_entity]
+        if self.sell_price_entity:
+            watched.append(self.sell_price_entity)
+        self._unsubs.append(
+            async_track_state_change_event(self.hass, watched, self._on_price_change)
+        )
+        self._unsubs.append(
+            async_track_time_change(self.hass, self._on_quarter, minute=[0, 15, 30, 45], second=2)
+        )
+        self._schedule_refresh_timer()
+
+    async def async_shutdown(self) -> None:
+        """Integration unload: restore the normal setpoint if we were controlling."""
+        if self._shut_down:
+            return
+        self._shut_down = True
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        if self._refresh_unsub:
+            self._refresh_unsub()
+            self._refresh_unsub = None
+        try:
+            await self.actuator.release(
+                self.settings.normal_setpoint_w, simulation=self.settings.simulation
+            )
+        except Exception:
+            _LOGGER.exception("Restoring the normal setpoint on unload failed")
+        self._persist_runtime()
+        await self.settings_manager.async_save()
+        await super().async_shutdown()
+
+    def _schedule_refresh_timer(self) -> None:
+        if self._refresh_unsub:
+            self._refresh_unsub()
+        interval = timedelta(seconds=max(self.settings.refresh_interval_s, 5))
+        self._refresh_unsub = async_track_time_interval(self.hass, self._on_refresh_tick, interval)
+
+    @callback
+    def _on_settings_changed(self) -> None:
+        self._schedule_refresh_timer()
+        self.hass.async_create_task(self.async_request_refresh())
+
+    @callback
+    def _on_price_change(self, event: Event[EventStateChangedData]) -> None:
+        old: State | None = event.data.get("old_state")
+        new: State | None = event.data.get("new_state")
+        if old is None or new is None or old.state != new.state or old.attributes != new.attributes:
+            self.hass.async_create_task(self.async_request_refresh())
+
+    @callback
+    def _on_quarter(self, _now: datetime) -> None:
+        self.hass.async_create_task(self.async_request_refresh())
+
+    async def _on_refresh_tick(self, _now: datetime) -> None:
+        """Keep an active RAM target alive between full updates."""
+        if self.data is None or self.settings.simulation:
+            return
+        decision = self.data.decision
+        if decision.setpoint_w is None or decision.action not in (Action.CHARGE, Action.SELL):
+            return
+        if not self.data.safety.control_allowed:
+            return
+        await self.actuator.apply(
+            decision.setpoint_w,
+            simulation=self.settings.simulation,
+            active=True,
+            deadband_w=self.settings.setpoint_deadband_w,
+            refresh_s=self.settings.refresh_interval_s,
+        )
+
+    # --------------------------------------------------------------- inputs
+    def _state(self, role: str) -> State | None:
+        entity_id = self.entities.get(role)
+        if not entity_id or isinstance(entity_id, list):
+            return None
+        return self.hass.states.get(entity_id)
+
+    def _age(self, state: State, now: datetime) -> float:
+        reported = getattr(state, "last_reported", None) or state.last_updated
+        return max((now - reported).total_seconds(), 0.0)
+
+    def _reading(
+        self, state: State | None, now: datetime, factors: dict[str, float] | None = None
+    ) -> Reading:
+        if state is None:
+            return Reading(None, None, configured=True)
+        if state.state.lower() in UNAVAILABLE:
+            return Reading(None, self._age(state, now))
+        try:
+            value = float(state.state)
+        except ValueError:
+            return Reading(None, self._age(state, now))
+        if factors is not None:
+            unit = state.attributes.get("unit_of_measurement")
+            value *= factors.get(unit, 1.0) if unit else 1.0
+        return Reading(value, self._age(state, now))
+
+    def _role_reading(
+        self, role: str, now: datetime, factors: dict[str, float] | None = None
+    ) -> Reading:
+        if not self.entities.get(role):
+            return Reading(None, configured=False)
+        return self._reading(self._state(role), now, factors)
+
+    def _individual_soc(self, now: datetime) -> list[Reading]:
+        ids = self.entities.get("battery_soc_individual") or []
+        if isinstance(ids, str):
+            ids = [ids]
+        return [self._reading(self.hass.states.get(e), now) for e in ids]
+
+    def _read_prices(self, now: datetime) -> tuple[list[Any], dict[str, Any]]:
+        state = self.hass.states.get(self.price_entity)
+        info: dict[str, Any] = {
+            "provider": self.provider,
+            "entity_id": self.price_entity,
+            "errors": [],
+            "warnings": [],
+            "updated": None,
+        }
+        if state is None:
+            info["errors"].append("price_entity_missing")
+            return [], info
+        info["updated"] = state.last_updated.isoformat()
+        attrs = dict(state.attributes)
+        result = parse_prices(self.provider, state.state, attrs, self.provider_options, now)
+        info["errors"].extend(result.errors)
+        info["warnings"].extend(sorted(set(result.warnings)))
+        raw = result.prices
+        if self.sell_price_entity:
+            sell_state = self.hass.states.get(self.sell_price_entity)
+            if sell_state is None:
+                info["errors"].append("sell_price_entity_missing")
+            else:
+                sell_provider = self.provider_options.get("sell_provider", "generic")
+                sell_result = parse_prices(
+                    sell_provider,
+                    sell_state.state,
+                    dict(sell_state.attributes),
+                    self.provider_options.get("sell_options", {}),
+                    now,
+                )
+                raw = merge_sell_prices(raw, sell_result.prices)
+        return raw, info
+
+    # --------------------------------------------------------------- update
+    async def _async_update_data(self) -> Snapshot:
+        now = dt_util.utcnow()
+        tz = dt_util.get_default_time_zone()
+        settings = self.settings
+
+        raw_prices, price_info = self._read_prices(now)
+        slots = apply_tariff(raw_prices, settings.tariff)
+        current = next((s for s in slots if s.start <= now < s.end), None)
+        price_info["current_buy"] = current.buy if current else None
+        price_info["current_sell"] = current.sell if current else None
+        price_info["buy_basis"] = current.buy_basis if current else None
+        price_info["sell_basis"] = current.sell_basis if current else None
+        price_info["count"] = len(slots)
+
+        soc = self._role_reading("battery_soc", now)
+        individual = self._individual_soc(now)
+        temp = self._role_reading("battery_temperature", now)
+        grid = self._role_reading("grid_power", now, POWER_FACTORS)
+
+        plan: Plan | None = None
+        try:
+            plan = build_plan(
+                PlanInput(
+                    prices=slots,
+                    settings=settings,
+                    limits=self.limits,
+                    now=now,
+                    tz=tz,
+                    overrides=self.settings_manager.overrides,
+                    soc=soc.value,
+                )
+            )
+        except Exception as err:
+            _LOGGER.exception("Planning failed")
+            self.last_error = f"planning_failed: {err}"
+
+        dess_state_obj = self._state("dess_mode")
+        dess_state = (
+            dess_state_obj.state
+            if dess_state_obj is not None
+            else ("unavailable" if self.entities.get("dess_mode") else None)
+        )
+
+        self.actuator.check_readback(settings.readback_tolerance_w)
+        safety = evaluate(
+            SafetyInput(
+                soc=soc,
+                individual_soc=individual,
+                battery_temp=temp,
+                grid_power=grid,
+                current_price_available=current is not None and current.buy is not None,
+                dess_state=dess_state,
+                setpoint_entity_available=self.actuator.entity_available(),
+                readback_mismatches=self.actuator.state.readback_mismatches,
+                write_failures=self.actuator.state.write_failures,
+                limits_confirmed=self.limits.confirmed,
+                simulation=settings.simulation,
+                max_sensor_age_s=settings.max_sensor_age_s,
+                max_write_failures=settings.max_write_failures,
+                min_temp_c=settings.battery_min_temp_c,
+                max_temp_c=settings.battery_max_temp_c,
+                dess_check=settings.dess_check,
+            )
+        )
+
+        force_until = None
+        if settings.force_until:
+            try:
+                force_until = datetime.fromisoformat(settings.force_until)
+            except ValueError:
+                force_until = None
+
+        decision = decide(
+            DecisionInput(
+                plan=plan,
+                settings=settings,
+                limits=self.limits,
+                safety=safety,
+                now=now,
+                soc=soc.value if safety.control_allowed or soc.known else None,
+                soc_individual=[r.value for r in individual if r.value is not None],
+                current_buy=price_info["current_buy"],
+                last_action=self.last_action,
+                force_until=force_until,
+            )
+        )
+
+        await self._actuate(decision, safety)
+        previous_action = self.last_action
+        self.last_action = decision.action if decision.action is not Action.NONE else Action.IDLE
+        if current is not None:
+            self.executed[slot_key(current.start)] = str(decision.action)
+        self._prune_executed(now)
+        self._persist_runtime()
+
+        if decision.end_force and settings.control_mode in (
+            ControlMode.FORCE_CHARGE,
+            ControlMode.FORCE_SELL,
+        ):
+            self.hass.async_create_task(self.async_set_mode(ControlMode.AUTO))
+
+        readings = self._collect_readings(now, soc, individual, temp, grid)
+        await self._notify(previous_action, decision, safety, price_info, soc)
+        self._update_issues(safety, price_info)
+        self._record_history(now, tz, readings, price_info, decision)
+
+        return Snapshot(
+            now=now,
+            plan=plan,
+            decision=decision,
+            safety=safety,
+            readings=readings,
+            prices=price_info,
+            executed=dict(self.executed),
+        )
+
+    async def _actuate(self, decision: Decision, safety: SafetyResult) -> None:
+        settings = self.settings
+        if settings.simulation:
+            self.actuator.state.desired_w = decision.setpoint_w
+            return
+        try:
+            if decision.setpoint_w is None:
+                if decision.controller == "dess":
+                    # DESS is in control: never write, just forget our own state.
+                    self.actuator.state.active = False
+                    self.actuator.state.controlling = False
+                    self.actuator.state.desired_w = None
+                else:
+                    await self.actuator.release(settings.normal_setpoint_w, simulation=False)
+                return
+            active = decision.action in (Action.CHARGE, Action.SELL)
+            await self.actuator.apply(
+                decision.setpoint_w,
+                simulation=False,
+                active=active,
+                deadband_w=settings.setpoint_deadband_w,
+                refresh_s=settings.refresh_interval_s,
+                force=not safety.control_allowed,
+            )
+        except Exception as err:
+            self.last_error = f"actuation_failed: {err}"
+            _LOGGER.exception("Actuation failed")
+
+    def _collect_readings(
+        self, now: datetime, soc: Reading, individual: list[Reading], temp: Reading, grid: Reading
+    ) -> dict[str, Any]:
+        def val(role: str, factors: dict[str, float] | None = None) -> float | None:
+            return self._role_reading(role, now, factors).value
+
+        capacity = self.limits.battery_capacity_kwh
+        available = None
+        if soc.value is not None and capacity > 0:
+            available = round(capacity * soc.value / 100, 2)
+        voltage = val("battery_voltage")
+        ccl = val("charge_current_limit")
+        dcl = val("discharge_current_limit")
+        dess = self._state("dess_mode")
+        ess = self._state("ess_mode")
+        return {
+            "soc": soc.value,
+            "soc_age_s": soc.age_s,
+            "soc_individual": [r.value for r in individual],
+            "capacity_kwh": capacity,
+            "available_kwh": available,
+            "battery_power_w": val("battery_power", POWER_FACTORS),
+            "grid_power_w": grid.value,
+            "pv_power_w": val("pv_power", POWER_FACTORS),
+            "ev_power_w": val("ev_charger_power", POWER_FACTORS),
+            "battery_temp_c": temp.value,
+            "battery_voltage_v": voltage,
+            "ccl_a": ccl,
+            "dcl_a": dcl,
+            "bms_charge_limit_w": round(ccl * voltage) if ccl is not None and voltage else None,
+            "bms_discharge_limit_w": round(dcl * voltage) if dcl is not None and voltage else None,
+            "max_feed_in_w": val("max_feed_in", POWER_FACTORS),
+            "max_discharge_w": val("max_discharge", POWER_FACTORS),
+            "grid_import_kwh": val("grid_import_energy", ENERGY_FACTORS),
+            "grid_export_kwh": val("grid_export_energy", ENERGY_FACTORS),
+            "dess_state": dess.state if dess else None,
+            "ess_mode": ess.state if ess else None,
+        }
+
+    def _prune_executed(self, now: datetime) -> None:
+        cutoff = now - timedelta(days=2)
+        for key in list(self.executed):
+            try:
+                if datetime.fromisoformat(key) < cutoff:
+                    del self.executed[key]
+            except ValueError:
+                del self.executed[key]
+
+    def _persist_runtime(self) -> None:
+        runtime = self.settings_manager.runtime
+        runtime["last_action"] = str(self.last_action)
+        runtime["executed"] = self.executed
+        self.settings_manager.async_schedule_save()
+
+    def _record_history(
+        self,
+        now: datetime,
+        tz: Any,
+        readings: dict[str, Any],
+        prices: dict[str, Any],
+        decision: Decision,
+    ) -> None:
+        self.history.add(
+            Sample(
+                day=now.astimezone(tz).date().isoformat(),
+                timestamp=now.timestamp(),
+                grid_import_total_kwh=readings["grid_import_kwh"],
+                grid_export_total_kwh=readings["grid_export_kwh"],
+                battery_power_w=readings["battery_power_w"],
+                buy=prices.get("current_buy"),
+                sell=prices.get("current_sell"),
+                action=str(decision.action),
+                active=not self.settings.simulation,
+            )
+        )
+        self.history.schedule_save()
+
+    async def _notify(
+        self,
+        previous: Action,
+        decision: Decision,
+        safety: SafetyResult,
+        prices: dict[str, Any],
+        soc: Reading,
+    ) -> None:
+        s = self.settings
+        n = self.notifier
+        reason = decision.reason
+        if decision.action is Action.CHARGE and previous is not Action.CHARGE:
+            await n.send(s, "charge_start", reason=reason)
+        if previous is Action.CHARGE and decision.action is not Action.CHARGE:
+            await n.send(s, "charge_stop", reason=reason)
+        if decision.action is Action.SELL and previous is not Action.SELL:
+            await n.send(s, "sell_start", reason=reason)
+        if previous is Action.SELL and decision.action is not Action.SELL:
+            await n.send(s, "sell_stop", reason=reason)
+        buy = prices.get("current_buy")
+        await n.edge(
+            s,
+            "negative_price",
+            buy is not None and buy < 0,
+            price=f"{buy:.3f}" if buy is not None else "",
+        )
+        await n.edge(s, "max_soc_reached", reason == "max_soc_reached", soc=soc.value)
+        await n.edge(s, "min_sell_soc_reached", reason == "min_sell_soc_reached", soc=soc.value)
+        codes = safety.codes()
+        sensor_codes = [
+            c
+            for c in codes
+            if c
+            in (
+                "soc_unknown",
+                "soc_stale",
+                "soc_invalid",
+                "price_unavailable",
+                "individual_soc_unavailable",
+            )
+        ]
+        await n.edge(s, "sensor_unavailable", bool(sensor_codes), detail=", ".join(sensor_codes))
+        comm = [
+            c
+            for c in codes
+            if c in ("setpoint_entity_unavailable", "write_failures", "readback_mismatch")
+        ]
+        await n.edge(s, "communication_error", bool(comm), detail=", ".join(comm))
+        await n.edge(
+            s, "action_blocked", bool(decision.blocked), detail=", ".join(decision.blocked)
+        )
+        blocked = [i.code for i in safety.issues if i.severity is Severity.BLOCK_ALL]
+        was_blocked = "safety_issue" in n._active
+        await n.edge(s, "safety_issue", bool(blocked), detail=", ".join(blocked))
+        if was_blocked and not blocked:
+            await n.send(s, "recovered")
+
+    def _update_issues(self, safety: SafetyResult, prices: dict[str, Any]) -> None:
+        wanted: dict[str, dict[str, str]] = {}
+        codes = safety.codes()
+        if "dess_active" in codes:
+            wanted["dess_active"] = {}
+        if not self.settings.simulation:
+            for code in ("write_failures", "readback_mismatch", "setpoint_entity_unavailable"):
+                if code in codes:
+                    wanted[code] = {"entity": self.actuator.state.entity_id or "-"}
+        if "price_entity_missing" in prices.get("errors", []):
+            wanted["price_entity_missing"] = {"entity": self.price_entity}
+        configured: list[str] = []
+        for role in ROLES:
+            value = self.entities.get(role.key)
+            configured.extend(str(v) for v in (value if isinstance(value, list) else [value]) if v)
+        missing = [e for e in configured if self.hass.states.get(e) is None]
+        if missing:
+            wanted["entities_missing"] = {"entities": ", ".join(missing)}
+        for code, placeholders in wanted.items():
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"{self.entry.entry_id}_{code}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR
+                if code != "entities_missing"
+                else ir.IssueSeverity.WARNING,
+                translation_key=code,
+                translation_placeholders={"title": self.entry.title, **placeholders},
+            )
+        for code in self._issues - set(wanted):
+            ir.async_delete_issue(self.hass, DOMAIN, f"{self.entry.entry_id}_{code}")
+        self._issues = set(wanted)
+
+    # -------------------------------------------------------------- actions
+    async def async_set_mode(
+        self, mode: ControlMode | str, duration_min: int | None = None
+    ) -> None:
+        mode = ControlMode(mode)
+        changes: dict[str, Any] = {"control_mode": str(mode), "force_until": None}
+        if mode in (ControlMode.FORCE_CHARGE, ControlMode.FORCE_SELL):
+            minutes = duration_min or self.settings.force_max_minutes
+            minutes = min(minutes, self.settings.force_max_minutes)
+            changes["force_until"] = (dt_util.utcnow() + timedelta(minutes=minutes)).isoformat()
+        self.settings_manager.update(changes)
+
+    def snapshot_dict(self) -> dict[str, Any]:
+        """Serialisable snapshot for the dashboard card and diagnostics."""
+        data = self.data
+        settings = self.settings
+        base: dict[str, Any] = {
+            "entry_id": self.entry.entry_id,
+            "title": self.entry.title,
+            "version": VERSION,
+            "provider": self.provider,
+            "control_method": self.control_method,
+            "settings": settings.to_dict(),
+            "limits": {
+                "battery_capacity_kwh": self.limits.battery_capacity_kwh,
+                "max_charge_power_w": self.limits.max_charge_power_w,
+                "max_discharge_power_w": self.limits.max_discharge_power_w,
+                "max_grid_import_w": self.limits.max_grid_import_w,
+                "max_grid_export_w": self.limits.max_grid_export_w,
+                "confirmed": self.limits.confirmed,
+            },
+            "overrides": dict(self.settings_manager.overrides),
+            "actuator": self.actuator.state.as_dict(),
+            "last_error": self.last_error,
+            "time_zone": str(dt_util.get_default_time_zone()),
+            "entities": self.entity_diagnostics(),
+            "history": self.history.summary(),
+        }
+        if data is None:
+            return base
+        plan = data.plan
+        next_charge = plan.next_action(data.now, Action.CHARGE) if plan else None
+        next_sell = plan.next_action(data.now, Action.SELL) if plan else None
+        base.update(
+            {
+                "now": data.now.isoformat(),
+                "decision": data.decision.as_dict(),
+                "safety": {
+                    "status": data.safety.status,
+                    "issues": [i.as_dict() for i in data.safety.issues],
+                },
+                "readings": data.readings,
+                "prices": data.prices,
+                "plan": plan.as_dict() if plan else None,
+                "next_charge": next_charge.as_dict() if next_charge else None,
+                "next_sell": next_sell.as_dict() if next_sell else None,
+                "executed": data.executed,
+            }
+        )
+        return base
+
+    def entity_diagnostics(self) -> list[dict[str, Any]]:
+        now = dt_util.utcnow()
+        rows: list[dict[str, Any]] = []
+        mapping: list[tuple[str, str]] = [("price_entity", self.price_entity)]
+        if self.sell_price_entity:
+            mapping.append(("sell_price_entity", self.sell_price_entity))
+        for role in ROLES:
+            value = self.entities.get(role.key)
+            for entity_id in value if isinstance(value, list) else [value]:
+                if entity_id:
+                    mapping.append((role.key, str(entity_id)))
+        for role_key, entity_id in mapping:
+            state = self.hass.states.get(entity_id)
+            rows.append(
+                {
+                    "role": role_key,
+                    "entity_id": entity_id,
+                    "state": None if state is None else state.state,
+                    "unit": None if state is None else state.attributes.get("unit_of_measurement"),
+                    "age_s": None if state is None else round(self._age(state, now)),
+                    "available": state is not None and state.state.lower() not in UNAVAILABLE,
+                }
+            )
+        return rows

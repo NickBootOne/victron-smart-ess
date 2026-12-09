@@ -1,0 +1,61 @@
+# Dashboard card
+
+The card is bundled with the integration and registered automatically; you do not need to
+add a separate HACS frontend repository or a dashboard resource.
+
+## Adding the card
+
+**Edit dashboard → Add card → search "Victron Smart ESS"**. The GUI editor offers:
+
+| Option | Meaning |
+|---|---|
+| Instance | Which Victron Smart ESS entry to show. It is optional when there is only one |
+| View | `full` (all tabs) or one tab: `overview`, `planning`, `settings`, `history`, `diagnostics` |
+| Title | Optional title |
+
+The equivalent YAML, for reference only:
+
+```yaml
+type: custom:victron-smart-ess-card
+view: planning
+```
+
+## Tabs
+
+- **Overview**
+  - Current action, reason and controller.
+  - SoC bar with the restart, minimum and maximum markers, plus the SoC of individual
+    batteries.
+  - Power values, prices, next charge and next sell, expected margin.
+  - Safety and communication status.
+  - Mode buttons and switches (market trading, auto charge, auto sell, simulation).
+- **Planning**
+  - Price chart for today, tomorrow or both. Bars show the buy price and are colored by
+    action: charge, sell, idle, blocked, or rejected candidate.
+  - Lines show the sell price, the cheap-price threshold, the current time and the SoC
+    forecast. A strip shows what was actually executed.
+  - Click a quarter to see its prices, power, margin, and the reasons it was chosen or
+    rejected. Admins can set a per-quarter override there.
+- **Settings** – all trading settings in groups, with help text:
+  - strategy and blocked windows;
+  - battery;
+  - power and negative-price tiers;
+  - prices and tariff;
+  - advanced;
+  - notifications.
+
+  Only admins can edit them. Changes go through the same validation as the entities and
+  services.
+- **History**
+  - Per day, week, month or year.
+  - *Measured* values come from the energy meters and battery power. *Calculated* values
+    are costs and revenues from the tariff model, plus battery cycles.
+- **Diagnostics**
+  - Versions and control method.
+  - Desired, written and read-back setpoint; write failures.
+  - DESS state, the current decision, active safety issues, the price source, and every
+    configured entity with its state and age.
+  - Copy the full snapshot as JSON. The integration's *Download diagnostics* provides a
+    redacted version.
+
+The card follows the Home Assistant theme (light/dark) and language (Dutch/English).

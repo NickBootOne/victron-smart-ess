@@ -1,0 +1,74 @@
+# Trading strategy and decisions
+
+All decisions are made by one engine: `engine/planner.py` builds the plan and
+`engine/decision.py` decides what to do now. The dashboard only shows the result of this
+engine.
+
+## Plan (every quarter, and whenever prices change)
+
+1. Prices are turned into a buy price and a sell price per quarter by the tariff model
+   (see [zonneplan-pricing.md](zonneplan-pricing.md)).
+2. **Charge candidates** are the `charge_quarters` cheapest quarters of the horizon
+   (default 16, which is 4 h). The horizon is a calendar day or a rolling 24 h window.
+   When prices are equal, the earliest quarter wins.
+3. **Sell candidates** are the `sell_quarters` most expensive sell quarters (default 4).
+4. **Margin check.**
+   - The cost basis is the average buy price of the charge candidates.
+   - A sell quarter is kept only when:
+
+     ```
+     sell × round_trip_efficiency − cost_basis − wear_cost ≥ min_margin
+     ```
+
+   - The `balanced` strategy also rejects a sale when it is worth more to keep the energy
+     for self-use (the average future buy price).
+5. **Energy-matched charging.**
+   - The engine charges only the energy that the accepted sales, plus self-use, can use.
+   - This is capped by `capacity × (max_charge_soc − min_sell_soc)`.
+   - One expensive spike therefore cannot justify hours of charging.
+6. **Absolute cheap price.** A quarter at or below `absolute_charge_price` (default
+   €0.14/kWh) is always a charge quarter, whatever the margin.
+7. **Blocked windows** and **manual quarter overrides** (charge, sell, idle, block) are
+   applied last.
+8. **Power.**
+   - Charging uses `charge_power_w` (8000 W). Higher tiers apply at negative prices:
+     10000 W at ≤ −€0.05 and 12000 W at ≤ −€0.10.
+   - Selling uses `−sell_power_w` (−5000 W).
+   - Both are clamped to the installation limits.
+
+Every quarter records **why** it was chosen and why candidates were rejected (for example
+`margin_too_low`, `better_for_self_use`, `blocked_window`). The card shows these reasons
+when you click a quarter.
+
+## Strategies
+
+| Strategy | Behaviour |
+|---|---|
+| `balanced` (default) | Trades only when it beats self-use |
+| `max_trading` | Sells whenever the margin is met |
+| `max_self_consumption` | Charges cheaply, keeps energy for the house, no selling |
+| `cheap_charge_only` | Only the absolute cheap-price rule charges |
+| `manual` | Only your manual overrides act |
+
+## Decision (every 30 s and every quarter)
+
+- **Charging stops** at `max_charge_soc` (95 %). It restarts only below
+  `restart_charge_soc` (90 %). This hysteresis prevents toggling.
+- **Selling stops** at `min_sell_soc` (60 %). It restarts above `restart_sell_soc` (65 %).
+- **Battery choice:** with several batteries, charging uses the highest SoC and selling
+  uses the lowest SoC.
+- **Mode switches:**
+  - With `market_trading` off, the battery runs as normal ESS.
+  - `auto_charge` and `auto_sell` disable planned charging or selling separately.
+    Manual overrides still apply.
+- **Force modes:**
+  - Force charge and force sell end automatically after `force_max_minutes` (120), or
+    when the SoC limit is reached.
+  - The mode then returns to auto.
+- **Outside a planned action** the normal setpoint is used (`normal_setpoint_w`, −30 W).
+
+## Settings ranges
+
+Every setting is validated in a single place (`engine/settings.py:validate_settings`),
+whichever way you change it: the card, the entities or the service. Inconsistent
+combinations are rejected, for example a restart SoC above the maximum SoC.

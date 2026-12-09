@@ -1,0 +1,397 @@
+"""Central quarter-hour planner.
+
+The planner is the single source of truth for charge/sell planning. The coordinator uses
+its output for control decisions and the dashboard renders exactly the same plan.
+
+Algorithm (per calendar day, or one rolling 24 h window):
+
+1. Split all price intervals into quarter hours (hourly prices become 4 equal quarters).
+2. Exclude manually blocked quarters and recurring blocked windows.
+3. Rank the N cheapest quarters (buy price, ties -> earliest) as charge candidates and the
+   M most expensive remaining quarters (sell price, ties -> earliest) as sell candidates.
+   A quarter can never be both.
+4. Financially validate candidates:
+   * sell:   sell - cost_basis / efficiency - wear >= min_margin, where cost_basis is the
+             average buy price of the charge candidates (replacement cost). In the
+             balanced strategy a sell must also beat the expected future buy price
+             (keeping the energy for own use would otherwise be worth more).
+   * charge: justified by (a) the absolute cheap price, (b) energy-matched future sells
+             (each sell quarter can only absorb ``sell_power * 0.25 h`` of energy, so one
+             price spike cannot justify hours of charging) or (c) the self-use value
+             (expected future buy price) depending on the strategy.
+5. Apply manual quarter overrides.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from statistics import fmean
+
+from .models import Action, DaySummary, Plan, PlanSlot, PriceSlot
+from .power import charge_setpoint, sell_setpoint
+from .settings import Horizon, InstallationLimits, Settings, Strategy
+
+QUARTER = timedelta(minutes=15)
+QUARTER_H = 0.25
+
+SELLING_STRATEGIES = {Strategy.BALANCED, Strategy.MAX_TRADING}
+RANKED_CHARGE_STRATEGIES = {
+    Strategy.BALANCED,
+    Strategy.MAX_TRADING,
+    Strategy.MAX_SELF_CONSUMPTION,
+}
+
+
+@dataclass(slots=True)
+class PlanInput:
+    prices: list[PriceSlot]
+    settings: Settings
+    limits: InstallationLimits
+    now: datetime
+    tz: tzinfo
+    overrides: dict[str, str] = field(default_factory=dict)  # UTC ISO start -> action
+    soc: float | None = None
+
+
+def slot_key(start: datetime) -> str:
+    """Stable key for a quarter (UTC ISO string)."""
+    return start.astimezone(UTC).isoformat()
+
+
+def split_quarters(prices: list[PriceSlot]) -> list[PriceSlot]:
+    """Split intervals into quarter hours. Later duplicates replace earlier ones."""
+    by_start: dict[datetime, PriceSlot] = {}
+    for price in prices:
+        start = price.start.astimezone(UTC)
+        end = price.end.astimezone(UTC)
+        if end <= start or (end - start) > timedelta(hours=2):
+            continue
+        cursor = start
+        while cursor < end:
+            stop = min(cursor + QUARTER, end)
+            by_start[cursor] = replace(price, start=cursor, end=stop)
+            cursor = stop
+    return [by_start[k] for k in sorted(by_start)]
+
+
+def _in_blocked_window(slot: PriceSlot, settings: Settings, tz: tzinfo, action: Action) -> bool:
+    if not settings.blocked_windows:
+        return False
+    local = slot.start.astimezone(tz)
+    minute = local.hour * 60 + local.minute
+    for window in settings.blocked_windows:
+        what = window.get("action", "all")
+        if what not in ("all", str(action)):
+            continue
+        try:
+            start = int(window["start"][:2]) * 60 + int(window["start"][3:])
+            end = int(window["end"][:2]) * 60 + int(window["end"][3:])
+        except KeyError, ValueError, TypeError:
+            continue
+        if start <= end:
+            if start <= minute < end:
+                return True
+        elif minute >= start or minute < end:  # window crosses midnight
+            return True
+    return False
+
+
+def build_plan(inp: PlanInput) -> Plan:
+    settings, limits, tz, now = inp.settings, inp.limits, inp.tz, inp.now
+    eff = max(settings.round_trip_efficiency, 0.01)
+    wear = settings.battery_wear_cost
+    quarters = split_quarters(inp.prices)
+    today = now.astimezone(tz).date()
+    tomorrow = today + timedelta(days=1)
+    quarters = [q for q in quarters if q.start.astimezone(tz).date() in (today, tomorrow)]
+
+    slots: list[PlanSlot] = [
+        PlanSlot(start=q.start, end=q.end, buy=q.buy, sell=q.sell, past=q.end <= now)
+        for q in quarters
+    ]
+    by_key = {slot_key(s.start): s for s in slots}
+    notes: list[str] = []
+
+    def blocked(slot: PlanSlot, action: Action) -> bool:
+        override = inp.overrides.get(slot_key(slot.start))
+        if override in ("idle", "block"):
+            return True
+        price = PriceSlot(slot.start, slot.end, slot.buy, slot.sell)
+        return _in_blocked_window(price, settings, tz, action)
+
+    # ---------------------------------------------------------------- grouping
+    groups: list[list[PlanSlot]]
+    if settings.horizon is Horizon.ROLLING:
+        window_end = now + timedelta(hours=24)
+        groups = [[s for s in slots if not s.past and s.start < window_end]]
+    else:
+        per_day: dict[date, list[PlanSlot]] = defaultdict(list)
+        for slot in slots:
+            per_day[slot.start.astimezone(tz).date()].append(slot)
+        groups = [per_day[d] for d in sorted(per_day)]
+
+    strategy = settings.strategy
+    charge_candidates: list[PlanSlot] = []
+    cost_basis_by_slot: dict[int, float] = {}
+
+    for group in groups:
+        charge_pool = [s for s in group if s.buy is not None and not blocked(s, Action.CHARGE)]
+        ranked_charge: list[PlanSlot] = []
+        if strategy in RANKED_CHARGE_STRATEGIES and settings.charge_quarters > 0:
+            ranked_charge = sorted(charge_pool, key=lambda s: (s.buy, s.start))[
+                : settings.charge_quarters
+            ]
+        for slot in ranked_charge:
+            slot.candidate = Action.CHARGE
+            slot.reasons.append("cheapest_quarter")
+        charge_candidates.extend(ranked_charge)
+        chosen = {id(s) for s in ranked_charge}
+        sell_pool = [
+            s
+            for s in group
+            if id(s) not in chosen and s.sell is not None and not blocked(s, Action.SELL)
+        ]
+        ranked_sell: list[PlanSlot] = []
+        if settings.sell_quarters > 0 and strategy is not Strategy.MANUAL:
+            ranked_sell = sorted(sell_pool, key=lambda s: (-(s.sell or 0.0), s.start))[
+                : settings.sell_quarters
+            ]
+        if ranked_charge:
+            basis = fmean(s.buy for s in ranked_charge if s.buy is not None)
+        else:
+            buys = [s.buy for s in group if s.buy is not None]
+            basis = min(buys) if buys else 0.0
+        for slot in ranked_sell:
+            slot.candidate = Action.SELL
+            slot.reasons.append("most_expensive_quarter")
+            cost_basis_by_slot[id(slot)] = basis
+
+    charge_ids = {id(s) for s in charge_candidates}
+
+    def self_use_value(after: datetime) -> float | None:
+        """Expected value of stored energy for own use: mean future buy price."""
+        future = [
+            s.buy
+            for s in slots
+            if s.start >= after and s.buy is not None and id(s) not in charge_ids
+        ]
+        return fmean(future) if future else None
+
+    # ------------------------------------------------------------ sell checks
+    approved_sells: list[PlanSlot] = []
+    for slot in slots:
+        if slot.candidate is not Action.SELL or slot.sell is None:
+            continue
+        basis = cost_basis_by_slot.get(id(slot), 0.0)
+        slot.margin = slot.sell - basis / eff - wear
+        if strategy not in SELLING_STRATEGIES:
+            slot.rejected.append("strategy_no_sell")
+            continue
+        if slot.margin < settings.min_margin:
+            slot.rejected.append("margin_too_low")
+            continue
+        if strategy is Strategy.BALANCED:
+            suv = self_use_value(slot.end)
+            if suv is not None and slot.sell - wear < suv:
+                slot.rejected.append("better_for_self_use")
+                continue
+        if not settings.auto_sell:
+            slot.rejected.append("auto_sell_disabled")
+            continue
+        slot.action = Action.SELL
+        slot.reasons.append("trade_margin_ok")
+        approved_sells.append(slot)
+
+    # ---------------------------------------------- energy matched allocation
+    charge_energy = {
+        id(s): charge_setpoint(s.buy, settings, limits) * QUARTER_H / 1000 * eff
+        for s in charge_candidates
+    }
+    allocated: dict[int, float] = defaultdict(float)
+    best_pair_margin: dict[int, float] = {}
+    trade_cap = float("inf")
+    if limits.battery_capacity_kwh > 0:
+        trade_cap = (
+            limits.battery_capacity_kwh
+            * max(settings.max_charge_soc - settings.min_sell_soc, 0)
+            / 100
+            * max(len(groups), 1)
+        )
+    total_allocated = 0.0
+    sell_kwh = abs(sell_setpoint(settings, limits)) * QUARTER_H / 1000
+    for sell in sorted(approved_sells, key=lambda s: (-(s.sell or 0.0), s.start)):
+        need = sell_kwh
+        for charge in sorted(charge_candidates, key=lambda s: (s.buy, s.start)):
+            if need <= 0 or total_allocated >= trade_cap:
+                break
+            if charge.end > sell.start or charge.buy is None or sell.sell is None:
+                continue
+            pair_margin = sell.sell - charge.buy / eff - wear
+            if pair_margin < settings.min_margin:
+                continue
+            room = charge_energy[id(charge)] - allocated[id(charge)]
+            if room <= 0:
+                continue
+            amount = min(need, room, trade_cap - total_allocated)
+            allocated[id(charge)] += amount
+            total_allocated += amount
+            need -= amount
+            best_pair_margin[id(charge)] = max(best_pair_margin.get(id(charge), -1e9), pair_margin)
+
+    # ----------------------------------------------------------- charge checks
+    for slot in charge_candidates:
+        if slot.buy is None:
+            continue
+        trade_ok = strategy in SELLING_STRATEGIES and allocated[id(slot)] > 0
+        suv = self_use_value(slot.end)
+        self_margin = None if suv is None else suv - slot.buy / eff - wear
+        self_ok = self_margin is not None and self_margin >= settings.min_margin
+        margins = [m for m in (best_pair_margin.get(id(slot)), self_margin) if m is not None]
+        slot.margin = max(margins) if margins else None
+        if not trade_ok and not self_ok:
+            slot.rejected.append("margin_too_low" if margins else "no_future_value")
+            continue
+        if not settings.auto_charge:
+            slot.rejected.append("auto_charge_disabled")
+            continue
+        slot.action = Action.CHARGE
+        if trade_ok:
+            slot.reasons.append("trade_margin_ok")
+        if self_ok:
+            slot.reasons.append("self_use_value_ok")
+
+    # ------------------------------------------------- absolute cheap price
+    if strategy is not Strategy.MANUAL:
+        for slot in slots:
+            if slot.buy is None or slot.buy > settings.absolute_charge_price:
+                continue
+            if slot.action is Action.SELL or blocked(slot, Action.CHARGE):
+                continue
+            if not settings.auto_charge:
+                if "auto_charge_disabled" not in slot.rejected:
+                    slot.rejected.append("auto_charge_disabled")
+                continue
+            slot.action = Action.CHARGE
+            slot.rejected = [
+                r for r in slot.rejected if r not in ("margin_too_low", "no_future_value")
+            ]
+            if "absolute_cheap_price" not in slot.reasons:
+                slot.reasons.append("absolute_cheap_price")
+
+    # ------------------------------------------------------ manual overrides
+    for key, override in inp.overrides.items():
+        target = by_key.get(key)
+        if target is None:
+            continue
+        target.override = override
+        if override == "charge":
+            target.action = Action.CHARGE
+            target.reasons.append("manual_override")
+        elif override == "sell":
+            target.action = Action.SELL
+            target.reasons.append("manual_override")
+        elif override in ("idle", "block"):
+            target.action = Action.IDLE
+            target.rejected.append("manual_block")
+
+    for slot in slots:
+        if (
+            _in_blocked_window(
+                PriceSlot(slot.start, slot.end, slot.buy, slot.sell), settings, tz, Action.CHARGE
+            )
+            or _in_blocked_window(
+                PriceSlot(slot.start, slot.end, slot.buy, slot.sell), settings, tz, Action.SELL
+            )
+        ) and "blocked_window" not in slot.rejected:
+            slot.rejected.append("blocked_window")
+        if slot.action is Action.CHARGE:
+            slot.power_w = charge_setpoint(slot.buy, settings, limits)
+        elif slot.action is Action.SELL:
+            slot.power_w = sell_setpoint(settings, limits)
+        else:
+            slot.power_w = settings.normal_setpoint_w
+
+    if strategy is Strategy.MANUAL:
+        notes.append("manual_strategy")
+
+    days = [
+        _summarise(
+            day, [s for s in slots if s.start.astimezone(tz).date() == day], tz, settings, limits
+        )
+        for day in (today, tomorrow)
+    ]
+    tomorrow_available = days[1].complete
+    if not tomorrow_available:
+        notes.append("tomorrow_prices_unavailable")
+
+    return Plan(
+        created=now,
+        slots=slots,
+        days=days,
+        tomorrow_available=tomorrow_available,
+        soc_forecast=_soc_forecast(slots, inp.soc, settings, limits, now),
+        notes=notes,
+    )
+
+
+def _expected_quarters(day: date, tz: tzinfo) -> int:
+    start = datetime.combine(day, time.min, tz)
+    end = datetime.combine(day + timedelta(days=1), time.min, tz)
+    return int((end.astimezone(UTC) - start.astimezone(UTC)) / QUARTER)
+
+
+def _summarise(
+    day: date, slots: list[PlanSlot], tz: tzinfo, settings: Settings, limits: InstallationLimits
+) -> DaySummary:
+    buys = [s.buy for s in slots if s.buy is not None]
+    sells = [s.sell for s in slots if s.sell is not None]
+    sell_slots = [s for s in slots if s.action is Action.SELL and s.margin is not None]
+    sell_kwh = abs(sell_setpoint(settings, limits)) * QUARTER_H / 1000
+    margin = round(sum((s.margin or 0.0) * sell_kwh for s in sell_slots), 4) if sell_slots else None
+    return DaySummary(
+        date=day.isoformat(),
+        complete=len(buys) >= _expected_quarters(day, tz),
+        slots=len(slots),
+        avg_buy=round(fmean(buys), 5) if buys else None,
+        avg_sell=round(fmean(sells), 5) if sells else None,
+        min_buy=min(buys) if buys else None,
+        max_buy=max(buys) if buys else None,
+        min_sell=min(sells) if sells else None,
+        max_sell=max(sells) if sells else None,
+        charge_quarters=sum(1 for s in slots if s.action is Action.CHARGE),
+        sell_quarters=sum(1 for s in slots if s.action is Action.SELL),
+        expected_margin_eur=margin,
+    )
+
+
+def _soc_forecast(
+    slots: list[PlanSlot],
+    soc: float | None,
+    settings: Settings,
+    limits: InstallationLimits,
+    now: datetime,
+) -> list[tuple[datetime, float]] | None:
+    """Rough SoC prediction from planned actions only (ignores load and PV).
+
+    Uses the grid setpoint as an upper bound for battery power, so it is an optimistic
+    estimate. Labelled as a forecast in the UI.
+    """
+    if soc is None or limits.battery_capacity_kwh <= 0:
+        return None
+    capacity = limits.battery_capacity_kwh
+    eff_one_way = settings.round_trip_efficiency**0.5
+    level = soc
+    points: list[tuple[datetime, float]] = [(now, round(level, 1))]
+    for slot in slots:
+        if slot.end <= now:
+            continue
+        if slot.action is Action.CHARGE and level < settings.max_charge_soc:
+            level += slot.power_w * QUARTER_H / 1000 * eff_one_way / capacity * 100
+            level = min(level, settings.max_charge_soc)
+        elif slot.action is Action.SELL and level > settings.min_sell_soc:
+            level -= abs(slot.power_w) * QUARTER_H / 1000 / eff_one_way / capacity * 100
+            level = max(level, settings.min_sell_soc)
+        points.append((slot.end, round(level, 1)))
+    return points

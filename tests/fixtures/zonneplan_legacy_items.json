@@ -1,0 +1,111 @@
+{
+ "state": "0.30",
+ "attributes": {
+  "forecast": [
+   {
+    "start_date": "2026-12-08T23:00:00+00:00",
+    "end_date": "2026-12-08T23:15:00+00:00",
+    "price_tax_included": {
+     "amount": 1652500
+    },
+    "price_tax_excluded": {
+     "amount": 544500
+    },
+    "sustainability_score": {
+     "permille": 400
+    }
+   },
+   {
+    "start_date": "2026-12-08T23:15:00+00:00",
+    "end_date": "2026-12-08T23:30:00+00:00",
+    "price_tax_included": {
+     "amount": 1652500
+    },
+    "price_tax_excluded": {
+     "amount": 544500
+    },
+    "sustainability_score": {
+     "permille": 400
+    }
+   },
+   {
+    "start_date": "2026-12-08T23:30:00+00:00",
+    "end_date": "2026-12-08T23:45:00+00:00",
+    "price_tax_included": {
+     "amount": 1652500
+    },
+    "price_tax_excluded": {
+     "amount": 544500
+    },
+    "sustainability_score": {
+     "permille": 400
+    }
+   },
+   {
+    "start_date": "2026-12-08T23:45:00+00:00",
+    "end_date": "2026-12-09T00:00:00+00:00",
+    "price_tax_included": {
+     "amount": 1652500
+    },
+    "price_tax_excluded": {
+     "amount": 544500
+    },
+    "sustainability_score": {
+     "permille": 400
+    }
+   },
+   {
+    "start_date": "2026-12-09T00:00:00+00:00",
+    "end_date": "2026-12-09T00:15:00+00:00",
+    "price_tax_included": {
+     "amount": 1677184
+    },
+    "price_tax_excluded": {
+     "amount": 569184
+    },
+    "sustainability_score": {
+     "permille": 400
+    }
+   },
+   {
+    "start_date": "2026-12-09T00:15:00+00:00",
+    "end_date": "2026-12-09T00:30:00+00:00",
+    "price_tax_included": {
+     "amount": 1677184
+    },
+    "price_tax_excluded": {
+     "amount": 569184
+    },
+    "sustainability_score": {
+     "permille": 400
+    }
+   },
+   {
+    "start_date": "2026-12-09T00:30:00+00:00",
+    "end_date": "2026-12-09T00:45:00+00:00",
+    "price_tax_included": {
+     "amount": 1677184
+    },
+    "price_tax_excluded": {
+     "amount": 569184
+    },
+    "sustainability_score": {
+     "permille": 400
+    }
+   },
+   {
+    "start_date": "2026-12-09T00:45:00+00:00",
+    "end_date": "2026-12-09T01:00:00+00:00",
+    "price_tax_included": {
+     "amount": 1677184
+    },
+    "price_tax_excluded": {
+     "amount": 569184
+    },
+    "sustainability_score": {
+     "permille": 400
+    }
+   }
+  ]
+ }
+}

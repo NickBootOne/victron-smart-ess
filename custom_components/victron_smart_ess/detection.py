@@ -1,0 +1,89 @@
+"""Auto-detection of price and Victron entities (hints only; the user confirms)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+from .providers import PROVIDER_EPEX, PROVIDER_GENERIC, PROVIDER_ZONNEPLAN
+from .victron.catalog import ROLES, Candidate, match_score
+
+
+def _candidates(hass: HomeAssistant, config_entry_id: str | None = None) -> list[Candidate]:
+    registry = er.async_get(hass)
+    result: list[Candidate] = []
+    for entry in registry.entities.values():
+        if entry.disabled_by is not None:
+            continue
+        if config_entry_id and entry.config_entry_id != config_entry_id:
+            continue
+        state = hass.states.get(entry.entity_id)
+        unit = (
+            state.attributes.get("unit_of_measurement") if state else None
+        ) or entry.unit_of_measurement
+        result.append(
+            Candidate(
+                entity_id=entry.entity_id,
+                platform=entry.platform,
+                translation_key=entry.translation_key,
+                unit=unit,
+                device_class=entry.device_class or entry.original_device_class,
+            )
+        )
+    known = {c.entity_id for c in result}
+    if not config_entry_id:  # entities without registry entry (e.g. template/YAML)
+        for state in hass.states.async_all():
+            if state.entity_id not in known:
+                result.append(
+                    Candidate(state.entity_id, unit=state.attributes.get("unit_of_measurement"))
+                )
+    return result
+
+
+def detect_victron(hass: HomeAssistant, device_id: str | None = None) -> dict[str, Any]:
+    """Return {role: entity_id or [entity_ids]} suggestions."""
+    config_entry_id = None
+    if device_id:
+        device = dr.async_get(hass).async_get(device_id)
+        if device and device.primary_config_entry:
+            config_entry_id = device.primary_config_entry
+    candidates = _candidates(hass, config_entry_id)
+    suggestions: dict[str, Any] = {}
+    for role in ROLES:
+        scored = sorted(
+            ((match_score(role, c), c.entity_id) for c in candidates),
+            key=lambda x: (-x[0], x[1]),
+        )
+        scored = [s for s in scored if s[0] > 0]
+        if not scored:
+            continue
+        if role.multiple:
+            continue  # individual batteries are not guessed
+        suggestions[role.key] = scored[0][1]
+    return suggestions
+
+
+def detect_price_entity(hass: HomeAssistant) -> tuple[str | None, str | None]:
+    """Return (provider, entity_id) for the most likely price entity."""
+    registry = er.async_get(hass)
+    best: tuple[int, str, str] | None = None
+    for entry in registry.entities.values():
+        if entry.domain != "sensor":
+            continue
+        state = hass.states.get(entry.entity_id)
+        attrs = state.attributes if state else {}
+        score, provider = 0, PROVIDER_GENERIC
+        if entry.platform == "zonneplan_one" and "forecast" in attrs:
+            provider = PROVIDER_ZONNEPLAN
+            score = 100 + (50 if "quarter" in entry.entity_id else 0)
+        elif entry.platform == "epex_spot" and "data" in attrs:
+            provider = PROVIDER_EPEX
+            score = 80 + (20 if "market_price" in entry.entity_id else 0)
+        if score and (best is None or score > best[0]):
+            best = (score, provider, entry.entity_id)
+    if best is None:
+        return None, None
+    return best[1], best[2]

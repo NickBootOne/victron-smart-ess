@@ -1,0 +1,43 @@
+"""Grid setpoint calculation with installation limits.
+
+A grid setpoint is a target for *net grid power* (positive = import, negative = export).
+It is not the battery power: with an 8,000 W charge setpoint the battery charges with
+roughly ``8,000 W + PV - household load``. Victron's own DVCC/BMS limits stay in charge
+of the real battery current.
+"""
+
+from __future__ import annotations
+
+from .settings import InstallationLimits, Settings
+
+
+def _cap(value: int, *limits: int) -> int:
+    for limit in limits:
+        if limit > 0:
+            value = min(value, limit)
+    return max(value, 0)
+
+
+def charge_setpoint(price: float | None, settings: Settings, limits: InstallationLimits) -> int:
+    """Import setpoint for charging, using the configured negative price tiers."""
+    power = settings.charge_power_w
+    if price is not None:
+        for tier in settings.charge_power_tiers:
+            if price <= tier.max_price:
+                power = max(power, tier.power_w)
+    return _cap(int(power), limits.max_charge_power_w, limits.max_grid_import_w)
+
+
+def sell_setpoint(settings: Settings, limits: InstallationLimits) -> int:
+    """Export setpoint (negative) for selling."""
+    power = _cap(int(settings.sell_power_w), limits.max_discharge_power_w, limits.max_grid_export_w)
+    return -power
+
+
+def clamp_setpoint(value: int, limits: InstallationLimits) -> int:
+    """Final safety clamp applied to every setpoint before it is written."""
+    if value > 0:
+        return _cap(value, limits.max_grid_import_w, limits.max_charge_power_w)
+    if value < 0:
+        return -_cap(-value, limits.max_grid_export_w, limits.max_discharge_power_w)
+    return 0

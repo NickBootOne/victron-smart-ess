@@ -1,0 +1,66 @@
+set_mode:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: victron_smart_ess
+    mode:
+      required: true
+      selector:
+        select:
+          translation_key: control_mode
+          options:
+            - auto
+            - normal_ess
+            - force_charge
+            - force_sell
+            - "off"
+    duration:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+set_slot_override:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: victron_smart_ess
+    start:
+      required: true
+      selector:
+        datetime:
+    action:
+      required: true
+      selector:
+        select:
+          translation_key: slot_action
+          options:
+            - auto
+            - charge
+            - sell
+            - idle
+            - block
+clear_overrides:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: victron_smart_ess
+recalculate:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: victron_smart_ess
+update_settings:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: victron_smart_ess
+    settings:
+      required: true
+      selector:
+        object:

@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "CalVer version YYYY.MM.RR (must already be set in all files)"
+        required: true
+      prerelease:
+        description: "Mark as pre-release (not yet validated on a real installation)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python scripts/version.py validate "$VERSION"
+          python scripts/version.py check
+          test "$(python -c 'import json;print(json.load(open("custom_components/victron_smart_ess/manifest.json"))["version"])')" = "$VERSION"
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "Tag $VERSION already exists - tags are never overwritten." >&2
+            exit 1
+          fi
+      - name: Build ZIP
+        run: python scripts/package.py dist
+      - name: Release notes from CHANGELOG
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          awk -v v="## $VERSION" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > dist/notes.md
+          test -s dist/notes.md
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          flags=""
+          if [ "$PRERELEASE" = "true" ]; then flags="--prerelease"; else flags="--latest"; fi
+          gh release create "$VERSION" dist/victron_smart_ess.zip \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes-file dist/notes.md $flags

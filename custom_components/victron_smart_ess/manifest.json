@@ -1,0 +1,14 @@
+{
+  "domain": "victron_smart_ess",
+  "name": "Victron Smart ESS",
+  "after_dependencies": ["frontend", "victron_gx", "zonneplan_one", "epex_spot"],
+  "codeowners": ["@NickBootOne"],
+  "config_flow": true,
+  "dependencies": ["http", "websocket_api"],
+  "documentation": "https://github.com/NickBootOne/victron-smart-ess",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/NickBootOne/victron-smart-ess/issues",
+  "requirements": [],
+  "version": "2026.12.01"
+}

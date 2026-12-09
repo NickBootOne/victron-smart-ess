@@ -1,0 +1,118 @@
+/** Price / plan chart rendered as SVG (no external chart library). */
+
+import { svg, type TemplateResult } from "lit";
+import { priceScale, slotCategory, slotKey, yFor, type ChartScale } from "./format";
+import type { PlanSlot } from "./types";
+
+export interface ChartOptions {
+  slots: PlanSlot[];
+  now: string | undefined;
+  threshold: number | null;
+  selected: string | null;
+  executed: Record<string, string>;
+  socForecast: [string, number][] | null;
+  tz: string;
+  onSelect: (slot: PlanSlot) => void;
+}
+
+const H = 170;
+const BAR = 6;
+const GAP = 1;
+const AXIS = 34;
+const EXEC_H = 5;
+
+export const COLORS: Record<string, string> = {
+  charge: "var(--vse-charge)",
+  sell: "var(--vse-sell)",
+  idle: "var(--vse-idle)",
+  blocked: "var(--vse-blocked)",
+  rejected: "var(--vse-rejected)",
+};
+
+function ticks(scale: ChartScale): number[] {
+  const span = scale.max - scale.min;
+  const step = span > 0.8 ? 0.2 : span > 0.4 ? 0.1 : span > 0.2 ? 0.05 : 0.02;
+  const out: number[] = [];
+  for (let v = Math.ceil(scale.min / step) * step; v <= scale.max + 1e-9; v += step) out.push(Math.round(v * 1000) / 1000);
+  return out;
+}
+
+export function renderChart(opts: ChartOptions): TemplateResult {
+  const { slots } = opts;
+  const width = AXIS + slots.length * (BAR + GAP) + 4;
+  const scale = priceScale(slots, opts.threshold !== null ? [opts.threshold] : []);
+  const y = (v: number) => yFor(v, scale, H);
+  const zero = y(0);
+  const nowMs = opts.now ? Date.parse(opts.now) : Date.now();
+  const x = (i: number) => AXIS + i * (BAR + GAP);
+
+  const sellPoints = slots
+    .map((s, i) => (s.sell === null ? null : `${x(i) + BAR / 2},${y(s.sell)}`))
+    .filter(Boolean)
+    .join(" ");
+
+  let nowX: number | null = null;
+  slots.forEach((s, i) => {
+    const start = Date.parse(s.start);
+    const end = Date.parse(s.end);
+    if (nowMs >= start && nowMs < end) nowX = x(i) + ((nowMs - start) / (end - start)) * BAR;
+  });
+
+  // hour labels every 3 hours, in the Home Assistant time zone
+  const fmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: opts.tz });
+  const labels = slots
+    .map((s, i) => ({ i, hm: fmt.format(new Date(s.start)) }))
+    .filter(({ hm }) => hm.endsWith(":00") && Number(hm.slice(0, 2)) % 3 === 0);
+
+  let socLine: TemplateResult | null = null;
+  if (opts.socForecast && opts.socForecast.length > 1 && slots.length) {
+    const first = Date.parse(slots[0].start);
+    const last = Date.parse(slots[slots.length - 1].end);
+    const span = last - first;
+    const pts = opts.socForecast
+      .map(([ts, v]) => {
+        const t = Date.parse(ts);
+        if (t < first || t > last) return null;
+        const px = AXIS + ((t - first) / span) * (slots.length * (BAR + GAP));
+        return `${px},${H - (v / 100) * H}`;
+      })
+      .filter(Boolean)
+      .join(" ");
+    socLine = svg`<polyline points=${pts} fill="none" stroke="var(--vse-soc)" stroke-width="1.5" stroke-dasharray="4 3" />`;
+  }
+
+  return svg`
+    <svg viewBox="0 0 ${width} ${H + 26}" preserveAspectRatio="none" class="chart" role="img">
+      ${ticks(scale).map(
+        (v) => svg`
+          <line x1=${AXIS} x2=${width} y1=${y(v)} y2=${y(v)} class="grid ${v === 0 ? "zero" : ""}" />
+          <text x=${AXIS - 4} y=${y(v) + 3} class="tick" text-anchor="end">${v.toFixed(2)}</text>`,
+      )}
+      ${slots.map((s, i) => {
+        if (s.buy === null) return null;
+        const cat = slotCategory(s);
+        const top = Math.min(y(s.buy), zero);
+        const h = Math.max(Math.abs(y(s.buy) - zero), 1);
+        const key = slotKey(s.start);
+        const executed = opts.executed[key];
+        return svg`
+          <g class="slot ${s.past ? "past" : ""} ${opts.selected === key ? "selected" : ""}" @click=${() => opts.onSelect(s)}>
+            <rect x=${x(i) - GAP / 2} y="0" width=${BAR + GAP} height=${H + EXEC_H + 4} class="hit" />
+            <rect x=${x(i)} y=${top} width=${BAR} height=${h} fill=${COLORS[cat]} rx="1" />
+            ${s.override ? svg`<circle cx=${x(i) + BAR / 2} cy=${top - 4} r="2" class="override" />` : null}
+            ${executed && executed !== "idle" && executed !== "none"
+              ? svg`<rect x=${x(i)} y=${H + 3} width=${BAR} height=${EXEC_H} fill=${COLORS[executed] ?? COLORS.idle} />`
+              : null}
+          </g>`;
+      })}
+      <polyline points=${sellPoints} fill="none" stroke="var(--vse-sell-line)" stroke-width="1.5" />
+      ${opts.threshold !== null
+        ? svg`<line x1=${AXIS} x2=${width} y1=${y(opts.threshold)} y2=${y(opts.threshold)} class="threshold" />`
+        : null}
+      ${socLine}
+      ${nowX !== null ? svg`<line x1=${nowX} x2=${nowX} y1="0" y2=${H + EXEC_H + 4} class="now" />` : null}
+      ${labels.map(
+        ({ i, hm }) => svg`<text x=${x(i)} y=${H + 22} class="tick">${hm.slice(0, 2)}</text>`,
+      )}
+    </svg>`;
+}

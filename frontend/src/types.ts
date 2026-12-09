@@ -1,0 +1,106 @@
+/** Shapes of the backend snapshot (see coordinator.snapshot_dict). */
+
+export type Action = "charge" | "sell" | "idle" | "none";
+
+export interface PlanSlot {
+  start: string;
+  end: string;
+  buy: number | null;
+  sell: number | null;
+  action: Action;
+  candidate: Action | null;
+  reasons: string[];
+  rejected: string[];
+  margin: number | null;
+  power_w: number;
+  override: string | null;
+  past: boolean;
+}
+
+export interface DaySummary {
+  date: string;
+  complete: boolean;
+  slots: number;
+  avg_buy: number | null;
+  avg_sell: number | null;
+  min_buy: number | null;
+  max_buy: number | null;
+  min_sell: number | null;
+  max_sell: number | null;
+  charge_quarters: number;
+  sell_quarters: number;
+  expected_margin_eur: number | null;
+}
+
+export interface Plan {
+  created: string;
+  slots: PlanSlot[];
+  days: DaySummary[];
+  tomorrow_available: boolean;
+  soc_forecast: [string, number][] | null;
+  notes: string[];
+}
+
+export interface SafetyIssue {
+  code: string;
+  severity: "block_all" | "block_trading" | "warning";
+  detail: string;
+}
+
+export interface Snapshot {
+  entry_id: string;
+  title: string;
+  version: string;
+  provider: string;
+  control_method: string;
+  settings: Record<string, any>;
+  limits: Record<string, any>;
+  overrides: Record<string, string>;
+  actuator: Record<string, any>;
+  last_error: string | null;
+  time_zone: string;
+  entities: {
+    role: string;
+    entity_id: string;
+    state: string | null;
+    unit: string | null;
+    age_s: number | null;
+    available: boolean;
+  }[];
+  history: { days: Record<string, Record<string, number>>; fields: string[] };
+  now?: string;
+  decision?: {
+    action: Action;
+    setpoint_w: number | null;
+    reason: string;
+    controller: string;
+    blocked: string[];
+    planned_action: Action;
+  };
+  safety?: { status: string; issues: SafetyIssue[] };
+  readings?: Record<string, any>;
+  prices?: Record<string, any>;
+  plan?: Plan | null;
+  next_charge?: PlanSlot | null;
+  next_sell?: PlanSlot | null;
+  executed?: Record<string, string>;
+}
+
+export interface CardConfig {
+  type: string;
+  entry_id?: string;
+  view?: "full" | "overview" | "planning" | "settings" | "history" | "diagnostics";
+  title?: string;
+}
+
+export interface HomeAssistant {
+  connection: {
+    subscribeMessage<T>(cb: (msg: T) => void, msg: Record<string, unknown>): Promise<() => void>;
+    sendMessagePromise<T>(msg: Record<string, unknown>): Promise<T>;
+  };
+  callWS<T>(msg: Record<string, unknown>): Promise<T>;
+  locale?: { language: string };
+  language?: string;
+  user?: { is_admin: boolean };
+  themes?: { darkMode?: boolean };
+}

@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { aggregateHistory, localDate, periodKey, priceScale, slotCategory, slotKey, yFor } from "../src/format";
+import { STRINGS, CODES } from "../src/localize";
+import { SETTINGS, changePayload } from "../src/settings-schema";
+import type { PlanSlot } from "../src/types";
+
+const slot = (over: Partial<PlanSlot> = {}): PlanSlot => ({
+  start: "2026-12-09T11:00:00+00:00",
+  end: "2026-12-09T11:15:00+00:00",
+  buy: 0.2,
+  sell: 0.2,
+  action: "idle",
+  candidate: null,
+  reasons: [],
+  rejected: [],
+  margin: null,
+  power_w: -30,
+  override: null,
+  past: false,
+  ...over,
+});
+
+describe("format helpers", () => {
+  it("slotKey matches the backend UTC ISO format", () => {
+    expect(slotKey("2026-12-09T12:00:00+01:00")).toBe("2026-12-09T11:00:00+00:00");
+  });
+
+  it("localDate respects the time zone around midnight", () => {
+    expect(localDate("2026-12-09T23:30:00+00:00", "Europe/Amsterdam")).toBe("2026-12-10");
+    expect(localDate("2026-12-09T22:30:00+00:00", "Europe/Amsterdam")).toBe("2026-12-09");
+  });
+
+  it("price scale includes zero and negative prices", () => {
+    const scale = priceScale([slot({ buy: -0.1, sell: -0.12 }), slot({ buy: 0.4, sell: 0.3 })]);
+    expect(scale.min).toBeLessThan(-0.12);
+    expect(scale.max).toBeGreaterThan(0.4);
+    expect(yFor(scale.max, scale, 100)).toBeCloseTo(0);
+    expect(yFor(scale.min, scale, 100)).toBeCloseTo(100);
+  });
+
+  it("price scale with only positive prices starts at zero", () => {
+    expect(priceScale([slot({ buy: 0.2, sell: 0.25 })]).min).toBe(0);
+  });
+
+  it("slot categories", () => {
+    expect(slotCategory(slot({ action: "charge" }))).toBe("charge");
+    expect(slotCategory(slot({ action: "sell" }))).toBe("sell");
+    expect(slotCategory(slot({ rejected: ["manual_block"] }))).toBe("blocked");
+    expect(slotCategory(slot({ candidate: "sell", rejected: ["margin_too_low"] }))).toBe("rejected");
+    expect(slotCategory(slot())).toBe("idle");
+  });
+
+  it("aggregates history per week, month and year", () => {
+    const days = {
+      "2026-12-07": { grid_import_kwh: 1 },
+      "2026-12-08": { grid_import_kwh: 2 },
+      "2026-12-14": { grid_import_kwh: 4 },
+      "2027-01-01": { grid_import_kwh: 8 },
+    };
+    expect(aggregateHistory(days, "month").map((r) => [r.key, r.values.grid_import_kwh])).toEqual([
+      ["2026-12", 7],
+      ["2027-01", 8],
+    ]);
+    expect(aggregateHistory(days, "year").length).toBe(2);
+    expect(periodKey("2026-12-07", "week")).toBe("2026-W50");
+    expect(periodKey("2026-12-14", "week")).toBe("2026-W51");
+    expect(periodKey("2027-01-01", "week")).toBe("2026-W53");
+  });
+});
+
+describe("translations", () => {
+  it("every English key exists in Dutch and vice versa", () => {
+    expect(Object.keys(STRINGS.nl).sort()).toEqual(Object.keys(STRINGS.en).sort());
+    expect(Object.keys(CODES.nl).sort()).toEqual(Object.keys(CODES.en).sort());
+  });
+});
+
+describe("settings payloads", () => {
+  it("percent fields are sent as fractions", () => {
+    const eff = SETTINGS.find((s) => s.key === "round_trip_efficiency")!;
+    expect(changePayload(eff, "90")).toEqual({ round_trip_efficiency: 0.9 });
+  });
+  it("tariff fields are nested", () => {
+    const vat = SETTINGS.find((s) => s.key === "tariff.vat_rate")!;
+    expect(changePayload(vat, "21")).toEqual({ tariff: { vat_rate: 0.21 } });
+  });
+  it("integer steps are rounded", () => {
+    const q = SETTINGS.find((s) => s.key === "charge_quarters")!;
+    expect(changePayload(q, "15.6")).toEqual({ charge_quarters: 16 });
+  });
+});
