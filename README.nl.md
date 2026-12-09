@@ -10,7 +10,7 @@
 
 *Slim energiebeheer voor Home Assistant.* Laad en ontlaad een **Victron ESS**-accu op basis van
 dynamische energieprijzen, volledig via de Home Assistant-interface: geen YAML, template-sensoren,
-scripts of extra kaarten. Actuele versie: **2026.12.04**.
+scripts of extra kaarten. Actuele versie: **2026.12.05**.
 
 > [!IMPORTANT]
 > Elke nieuwe installatie start in **simulatiemodus**. De planning en beslissingen worden berekend

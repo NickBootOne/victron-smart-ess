@@ -24,11 +24,14 @@ view: planning
 
 - **Overview**
   - Current action, reason and controller.
-  - SoC bar with the restart, minimum and maximum markers, plus the SoC of individual
-    batteries.
-  - Power values, prices, next charge and next sell, expected margin.
-  - Safety and communication status.
-  - Mode buttons and switches (market trading, auto charge, auto sell, simulation).
+  - SoC bar with the restart, minimum and maximum markers, the available and total
+    energy, plus the SoC of individual batteries.
+  - **Now:** battery, grid, solar and EV charger power.
+  - **Prices and plan:** buy and sell price, next charge and next sell, expected margin.
+  - **System:** safety and communication status, and the active limits (grid import and
+    export, BMS charge limit, GX feed-in limit; Victron's `-1` is shown as unlimited).
+  - **Control:** a mode selector and switches (market trading, auto charge, auto sell,
+    simulation).
 - **Planning**
   - Price chart for today, tomorrow or both. Bars show the buy price and are colored by
     action: charge, sell, idle, blocked, or rejected candidate.

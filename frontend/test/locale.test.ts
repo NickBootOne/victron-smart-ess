@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtDateTime, fmtHour, fmtNumber, fmtPower, fmtPrice, fmtTime, makeLoc } from "../src/format";
+import { fmtDateTime, fmtHour, fmtNumber, fmtPower, fmtPrice, fmtTime, limitRows, makeLoc } from "../src/format";
 
 const ISO = "2026-12-09T14:30:00+00:00"; // 15:30 in Amsterdam
 const AMS = "Europe/Amsterdam";
@@ -41,5 +41,25 @@ describe("Home Assistant profile formatting", () => {
     const loc = makeLoc(undefined, "nl", AMS);
     expect(loc.lang).toBe("nl");
     expect(fmtTime(ISO, loc)).toBe("15:30");
+  });
+});
+
+describe("limitRows", () => {
+  const tr = (k: string) => k;
+  it("shows a negative GX feed-in limit as unlimited", () => {
+    const rows = limitRows(
+      { limits: { max_grid_import_w: 15000, max_grid_export_w: 100 }, readings: { bms_charge_limit_w: 16400, max_feed_in_w: -1 } },
+      makeLoc({ language: "nl", number_format: "language", time_format: "24" }, "nl", "Europe/Amsterdam"),
+      tr,
+    );
+    expect(rows).toEqual([
+      ["limit.import", "15 kW"],
+      ["limit.export", "100 W"],
+      ["limit.bms", "16,4 kW"],
+      ["limit.feed_in", "limit.unlimited"],
+    ]);
+  });
+  it("leaves out limits that are not reported", () => {
+    expect(limitRows({ limits: {}, readings: { max_feed_in_w: null } }, "en", tr)).toEqual([]);
   });
 });

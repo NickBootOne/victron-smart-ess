@@ -11,6 +11,8 @@ import "./editor";
 import {
   aggregateHistory,
   fmtDateTime,
+  fmtEuro,
+  limitRows,
   fmtNumber,
   fmtPower,
   fmtPrice,
@@ -204,12 +206,11 @@ export class VictronSmartEssCard extends LitElement {
     const commOk = !(d.safety?.issues ?? []).some((i) =>
       ["setpoint_entity_unavailable", "write_failures", "readback_mismatch", "soc_stale"].includes(i.code),
     );
-    const limits: string[] = [];
-    if (d.limits.max_grid_import_w) limits.push(`↓ ${fmtPower(d.limits.max_grid_import_w, this.loc)}`);
-    if (d.limits.max_grid_export_w) limits.push(`↑ ${fmtPower(d.limits.max_grid_export_w, this.loc)}`);
-    if (r.bms_charge_limit_w) limits.push(`BMS ⚡ ${fmtPower(r.bms_charge_limit_w, this.loc)}`);
-    if (r.max_feed_in_w !== null && r.max_feed_in_w !== undefined) limits.push(`GX feed-in ${fmtPower(r.max_feed_in_w, this.loc)}`);
+    const limits = limitRows(d, this.loc, (k) => this.tr(k));
     const margin = d.plan?.days?.[0]?.expected_margin_eur;
+    const admin = !!this.hass?.user?.is_admin;
+    const safetyStatus = d.safety?.status ?? "ok";
+    const dash = html`<span class="muted">–</span>`;
     return html`
       <div class="status ${dec?.action ?? "idle"}">
         <div class="status-main">
@@ -226,7 +227,10 @@ export class VictronSmartEssCard extends LitElement {
       </div>
 
       <div class="soc">
-        <div class="soc-head"><span>${this.tr("label.soc")}</span><b>${fmtNumber(soc, 0, "%", this.loc)}</b></div>
+        <div class="soc-head">
+          <span>${this.tr("label.soc")} <b class="soc-pct">${fmtNumber(soc, 0, "%", this.loc)}</b></span>
+          <span class="muted">${fmtNumber(r.available_kwh, 1, "", this.loc)} ${this.tr("label.of")} ${fmtNumber(r.capacity_kwh, 1, "kWh", this.loc)}</span>
+        </div>
         <div class="bar"><div class="fill" style="width:${soc ?? 0}%"></div>
           <div class="mark" style="left:${s.min_sell_soc}%" title="min sell"></div>
           <div class="mark" style="left:${s.restart_charge_soc}%" title="restart"></div>
@@ -238,39 +242,63 @@ export class VictronSmartEssCard extends LitElement {
           : nothing}
       </div>
 
-      <div class="grid">
-        ${this._metric(this.tr("label.capacity"), fmtNumber(r.capacity_kwh, 1, "kWh", this.loc))}
-        ${this._metric(this.tr("label.available"), fmtNumber(r.available_kwh, 1, "kWh", this.loc))}
-        ${this._metric(this.tr("label.battery_power"), fmtPower(r.battery_power_w, this.loc))}
-        ${this._metric(this.tr("label.grid_power"), fmtPower(r.grid_power_w, this.loc))}
-        ${this._metric(this.tr("label.pv_power"), fmtPower(r.pv_power_w, this.loc))}
-        ${r.ev_power_w !== null && r.ev_power_w !== undefined ? this._metric(this.tr("label.ev_power"), fmtPower(r.ev_power_w, this.loc)) : nothing}
-        ${this._metric(this.tr("label.buy"), fmtPrice(d.prices?.current_buy, this.loc))}
-        ${this._metric(this.tr("label.sell"), fmtPrice(d.prices?.current_sell, this.loc))}
-        ${this._metric(this.tr("label.next_charge"), d.next_charge ? fmtDateTime(d.next_charge.start, this.loc) : "–", "charge")}
-        ${this._metric(this.tr("label.next_sell"), d.next_sell ? fmtDateTime(d.next_sell.start, this.loc) : "–", "sell")}
-        ${this._metric(this.tr("label.margin"), margin === null || margin === undefined ? "–" : `€ ${margin.toFixed(2)}`)}
-        ${this._metric(this.tr("label.safety"), this.tr(`status.${d.safety?.status ?? "ok"}`), `safety-${d.safety?.status}`)}
-        ${this._metric(this.tr("label.communication"), commOk ? this.tr("comm.ok") : this.tr("comm.problem"), commOk ? "" : "safety-blocked")}
-        ${this._metric(this.tr("label.limits"), limits.join(" · ") || "–")}
-      </div>
+      <section>
+        <h3>${this.tr("section.now")}</h3>
+        <div class="grid flow">
+          ${this._metric(this.tr("label.battery_power"), fmtPower(r.battery_power_w, this.loc))}
+          ${this._metric(this.tr("label.grid_power"), fmtPower(r.grid_power_w, this.loc))}
+          ${this._metric(this.tr("label.pv_power"), fmtPower(r.pv_power_w, this.loc))}
+          ${r.ev_power_w !== null && r.ev_power_w !== undefined ? this._metric(this.tr("label.ev_power"), fmtPower(r.ev_power_w, this.loc)) : nothing}
+        </div>
+      </section>
 
-      <div class="controls">
-        <div class="modes">
+      <section>
+        <h3>${this.tr("section.prices")}</h3>
+        <div class="grid flow">
+          ${this._metric(this.tr("label.buy"), fmtPrice(d.prices?.current_buy, this.loc))}
+          ${this._metric(this.tr("label.sell"), fmtPrice(d.prices?.current_sell, this.loc))}
+          ${this._metric(this.tr("label.next_charge"), d.next_charge ? fmtDateTime(d.next_charge.start, this.loc) : dash, "charge")}
+          ${this._metric(this.tr("label.next_sell"), d.next_sell ? fmtDateTime(d.next_sell.start, this.loc) : dash, "sell")}
+        </div>
+        <div class="row-line">
+          <span class="muted">${this.tr("label.margin")}</span>
+          <b>${fmtEuro(margin, this.loc)}</b>
+        </div>
+      </section>
+
+      <section>
+        <h3>${this.tr("section.system")}</h3>
+        <div class="chips">
+          <span class="state ${safetyStatus === "ok" ? "good" : safetyStatus === "warning" ? "warn" : "bad"}">
+            ${this.tr("label.safety")}: ${this.tr(`status.${safetyStatus}`)}</span>
+          <span class="state ${commOk ? "good" : "bad"}">
+            ${this.tr("label.communication")}: ${commOk ? this.tr("comm.ok") : this.tr("comm.problem")}</span>
+        </div>
+        <div class="limits">
+          ${limits.length
+            ? limits.map(([label, value]) => html`<div class="row-line"><span class="muted">${label}</span><span>${value}</span></div>`)
+            : html`<div class="muted small">${this.tr("limit.none")}</div>`}
+        </div>
+      </section>
+
+      <section>
+        <h3>${this.tr("section.control")}</h3>
+        <div class="modebar" role="radiogroup">
           ${["auto", "normal_ess", "force_charge", "force_sell", "off"].map(
-            (m) => html`<button class=${s.control_mode === m ? "active" : ""} @click=${() => this._ws("set_mode", { mode: m })}>${this.tr(`mode.${m}`)}</button>`,
+            (m) => html`<button role="radio" aria-checked=${s.control_mode === m} class=${s.control_mode === m ? "active" : ""}
+              @click=${() => this._ws("set_mode", { mode: m })}>${this.tr(`mode.${m}`)}</button>`,
           )}
         </div>
-        <div class="toggles">
+        <div class="switches">
           ${["market_trading", "auto_charge", "auto_sell", "simulation"].map(
-            (key) => html`<label class="toggle">
-              <input type="checkbox" .checked=${!!s[key]} ?disabled=${!this.hass?.user?.is_admin}
-                @change=${(e: Event) => this._ws("update_settings", { changes: { [key]: (e.target as HTMLInputElement).checked } })} />
+            (key) => html`<label class="switch-row">
               <span>${this.tr(`control.${key}`)}</span>
+              <input type="checkbox" class="switch" role="switch" .checked=${!!s[key]} ?disabled=${!admin}
+                @change=${(e: Event) => this._ws("update_settings", { changes: { [key]: (e.target as HTMLInputElement).checked } })} />
             </label>`,
           )}
         </div>
-      </div>
+      </section>
     `;
   }
 
@@ -553,7 +581,8 @@ export class VictronSmartEssCard extends LitElement {
     .badge.sim { background: color-mix(in srgb, var(--info-color, #1e88e5) 18%, transparent); color: var(--info-color, #1e88e5); }
     .tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--divider-color); overflow-x: auto; }
     .tabs button { background: none; border: none; padding: 10px 10px 8px; color: var(--secondary-text-color); cursor: pointer; border-bottom: 2px solid transparent; font: inherit; white-space: nowrap; }
-    .tabs button.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
+    .tabs button.active { background: none; border-radius: 0; color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
+    .tabs button:not(.active):hover { color: var(--primary-text-color); }
     .body { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
     .status { border-radius: var(--vse-radius); padding: 10px 12px; background: color-mix(in srgb, var(--vse-idle) 12%, transparent); }
     .status.charge { background: color-mix(in srgb, var(--vse-charge) 14%, transparent); }
@@ -565,7 +594,30 @@ export class VictronSmartEssCard extends LitElement {
     .status.sell .dot { background: var(--vse-sell); }
     .status-reason { margin-top: 2px; }
     .status-sub { font-size: 0.85em; margin-top: 2px; }
-    .soc-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .soc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .soc-pct { font-size: 1.15em; margin-left: 4px; }
+    section { display: flex; flex-direction: column; gap: 6px; }
+    section h3 { margin: 4px 0 0; font-size: 0.78em; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; color: var(--secondary-text-color); }
+    .grid.flow { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+    .row-line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 2px; font-size: 0.92em; }
+    .limits .row-line + .row-line { border-top: 1px solid var(--divider-color); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .state { font-size: 0.85em; padding: 3px 10px; border-radius: 12px; display: inline-flex; align-items: center; gap: 6px; }
+    .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .state.good { color: var(--vse-charge); background: color-mix(in srgb, var(--vse-charge) 14%, transparent); }
+    .state.warn { color: var(--vse-blocked); background: color-mix(in srgb, var(--vse-blocked) 16%, transparent); }
+    .state.bad { color: var(--error-color, #c62828); background: color-mix(in srgb, var(--error-color, #c62828) 14%, transparent); }
+    .modebar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--divider-color); border-radius: 10px; overflow: hidden; }
+    .modebar button { border: none; border-radius: 0; padding: 8px 4px; background: none; font-size: 0.85em; line-height: 1.2; white-space: normal; }
+    .modebar button + button { border-left: 1px solid var(--divider-color); }
+    .modebar button.active { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+    .switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
+    .switch-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 2px; cursor: pointer; }
+    input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--disabled-color, #9e9e9e); position: relative; cursor: pointer; transition: background 0.2s; }
+    input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+    input.switch:checked { background: var(--primary-color); }
+    input.switch:checked::after { transform: translateX(16px); }
+    input.switch:disabled { opacity: 0.5; cursor: default; }
     .bar { position: relative; height: 12px; border-radius: 6px; background: var(--divider-color); overflow: hidden; }
     .fill { height: 100%; background: var(--vse-charge); transition: width 0.4s; }
     .mark { position: absolute; top: 0; width: 2px; height: 100%; background: var(--primary-text-color); opacity: 0.35; }
@@ -636,7 +688,7 @@ export class VictronSmartEssCard extends LitElement {
     ul { margin: 0; padding-left: 18px; }
     li.block_all { color: var(--error-color, #c62828); } li.block_trading { color: var(--vse-sell); }
     .toast { position: sticky; bottom: 0; padding: 6px 16px; background: var(--secondary-background-color); font-size: 0.85em; }
-    @media (max-width: 480px) { .body { padding: 10px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { .body { padding: 10px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .modebar button { font-size: 0.8em; padding: 8px 2px; } }
   `;
 }
 

@@ -4,6 +4,22 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.05
+
+### Summary
+EN: A clearer overview on the dashboard card, and the active tab is readable again.
+NL: Een overzichtelijker overzicht op de dashboardkaart, en het actieve tabblad is weer leesbaar.
+
+### Changed
+- 🧭 The overview is grouped into Now, Prices and plan, System and Control.
+- 🔋 Capacity and available energy are shown next to the state of charge instead of in separate tiles.
+- 🚦 Safety and communication are shown as status labels; active limits as a readable list.
+- 🎛️ The modes are one selector bar, and the options are switches.
+
+### Fixed
+- 🏷️ The active tab no longer turns into a solid blue block; its name is visible with an underline.
+- ♾️ A GX feed-in limit of -1 (Victron's "no limit") is shown as "Unlimited" instead of "-1 W".
+
 ## 2026.12.04
 
 ### Summary

@@ -79,6 +79,35 @@ export function fmtPower(value: number | null | undefined, loc: Loc | string = "
   return `${num(Math.round(value), loc, {})} W`;
 }
 
+export function fmtEuro(value: number | null | undefined, loc: Loc | string = "en"): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "–";
+  return `€ ${num(value, loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export interface LimitSource {
+  limits?: { max_grid_import_w?: number | null; max_grid_export_w?: number | null } | Record<string, any>;
+  readings?: { bms_charge_limit_w?: number | null; max_feed_in_w?: number | null } | Record<string, any>;
+}
+
+/**
+ * Label/value rows for the active power limits. Victron uses a negative GX
+ * "maximum feed-in" value (normally -1) for "no limit", so that is shown as unlimited.
+ */
+export function limitRows(d: LimitSource, loc: Loc | string, tr: (key: string) => string): [string, string][] {
+  const rows: [string, string][] = [];
+  const imp = d.limits?.max_grid_import_w;
+  const exp = d.limits?.max_grid_export_w;
+  const bms = d.readings?.bms_charge_limit_w;
+  const feed = d.readings?.max_feed_in_w;
+  if (imp) rows.push([tr("limit.import"), fmtPower(imp, loc)]);
+  if (exp) rows.push([tr("limit.export"), fmtPower(exp, loc)]);
+  if (bms) rows.push([tr("limit.bms"), fmtPower(bms, loc)]);
+  if (typeof feed === "number" && !Number.isNaN(feed)) {
+    rows.push([tr("limit.feed_in"), feed < 0 ? tr("limit.unlimited") : fmtPower(feed, loc)]);
+  }
+  return rows;
+}
+
 export function fmtNumber(value: number | null | undefined, digits = 1, unit = "", loc: Loc | string = "en"): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "–";
   const text = num(value, loc, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
