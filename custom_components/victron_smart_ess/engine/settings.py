@@ -258,17 +258,10 @@ def validate_settings(settings: Settings, limits: InstallationLimits | None = No
         if not _valid_hhmm(window.get("start")) or not _valid_hhmm(window.get("end")):
             errors.append("blocked_window_invalid")
             break
-    if limits is not None and limits.max_charge_power_w > 0:
-        if settings.charge_power_w > limits.max_charge_power_w:
-            errors.append("charge_power_above_limit")
-        if any(t.power_w > limits.max_charge_power_w for t in settings.charge_power_tiers):
-            errors.append("tier_power_above_limit")
-    if (
-        limits is not None
-        and limits.max_discharge_power_w > 0
-        and settings.sell_power_w > limits.max_discharge_power_w
-    ):
-        errors.append("sell_power_above_limit")
+    # Powers above the installation limits are deliberately NOT errors: every setpoint is
+    # clamped to the confirmed limits (engine/power.py). Rejecting them would make the
+    # default negative-price tiers (10/12 kW) block every settings change on smaller
+    # installations.
     if not 0 <= settings.tariff.vat_rate <= 0.5:
         errors.append("out_of_range:vat_rate")
     if not 0.5 <= settings.tariff.sell_bonus_factor <= 2.0:

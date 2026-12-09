@@ -11,7 +11,7 @@
 
 *Intelligent energy management for Home Assistant.* Charge and discharge a **Victron ESS** battery
 based on dynamic energy prices, entirely from the Home Assistant UI: no YAML, template sensors,
-scripts or extra cards. Current version: **2026.12.02**.
+scripts or extra cards. Current version: **2026.12.03**.
 
 > [!IMPORTANT]
 > Every new installation starts in **simulation mode**. The plan and decisions are calculated and

@@ -254,3 +254,23 @@ async def test_services(hass: HomeAssistant, freezer) -> None:
     assert entry.runtime_data.settings_manager.overrides == {"2026-12-09T11:00:00+00:00": "block"}
     await hass.services.async_call(DOMAIN, "clear_overrides", {}, blocking=True)
     assert entry.runtime_data.settings_manager.overrides == {}
+
+
+async def test_settings_change_on_small_installation_with_default_tiers(
+    hass: HomeAssistant, freezer
+) -> None:
+    """Regression: default 10/12 kW tiers must not block changes below those limits."""
+    freezer.move_to(NOW)
+    set_states(hass)
+    data = entry_data()
+    data["limits"]["max_charge_power_w"] = 8000
+    data["limits"]["max_discharge_power_w"] = 3000
+    entry = MockConfigEntry(domain=DOMAIN, title="Small", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = entry.runtime_data.settings_manager
+    manager.update({"simulation": False})
+    manager.update({"min_margin": 0.05})
+    assert manager.settings.simulation is False
+    assert manager.settings.min_margin == 0.05

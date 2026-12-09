@@ -4,6 +4,16 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.03
+
+### Summary
+EN: Fixes "Invalid settings: tier_power_above_limit", which blocked every settings change on installations with a maximum charge power below 12 kW.
+NL: Lost de melding "Invalid settings: tier_power_above_limit" op, die elke wijziging van instellingen blokkeerde bij installaties met een maximaal laadvermogen onder 12 kW.
+
+### Fixed
+- 🐛 Settings can be changed again on installations with a lower maximum charge or discharge power.
+- Charge power, negative-price charge power and sell power above your installation limits are no longer rejected; they are automatically limited to the maximum charge, discharge, import and export power you confirmed in the setup.
+
 ## 2026.12.02
 
 ### Summary

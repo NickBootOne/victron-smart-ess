@@ -114,10 +114,26 @@ def set_version(version: str) -> None:
 
 
 def git_tags() -> list[str]:
-    out = subprocess.run(
+    """Local tags plus the tags on origin (releases are tagged by the Release workflow on
+    GitHub, so a local clone may not have them yet)."""
+    local = subprocess.run(
         ["git", "tag", "--list"], cwd=ROOT, capture_output=True, text=True, check=False
     )
-    return [t.strip() for t in out.stdout.splitlines() if t.strip()]
+    tags = {t.strip() for t in local.stdout.splitlines() if t.strip()}
+    remote = subprocess.run(
+        ["git", "ls-remote", "--tags", "--refs", "origin"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    tags.update(
+        line.rsplit("refs/tags/", 1)[1].strip()
+        for line in remote.stdout.splitlines()
+        if "refs/tags/" in line
+    )
+    return sorted(tags)
 
 
 def main(argv: list[str]) -> int:
