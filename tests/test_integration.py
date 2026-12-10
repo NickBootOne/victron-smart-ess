@@ -108,8 +108,10 @@ async def test_switching_on_simulation_stops_active_action(
     set_states(hass, soc=soc)
     entry = await setup_entry(hass, method=method)
     c = entry.runtime_data
-    c.settings_manager.update({"simulation": False})
+    # Mode first: the permanent setpoint may change only once per minute, so an idle write
+    # right before the action would postpone it.
     await c.async_set_mode(mode)
+    c.settings_manager.update({"simulation": False})
     await c.async_refresh()
     await hass.async_block_till_done()
     assert abs(writes[-1].data["value"]) >= 5000
