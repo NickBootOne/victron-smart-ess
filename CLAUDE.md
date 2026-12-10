@@ -183,6 +183,15 @@ the repository is public (the HACS action refuses private repositories).
 - Every change needs tests. Never claim tests passed that were not actually run.
 - Local dev environment: Python 3.14 venv in `.venv` (Home Assistant needs >= 3.14.2).
 
+## Repository security
+
+- Pin every GitHub Action to a full commit SHA with the version in a comment; Dependabot
+  (`.github/dependabot.yml`) proposes updates.
+- Only the release job gets `contents: write`; all other workflows are read-only.
+- Releases are immutable: a published tag and its files can never change. Fix mistakes with
+  a new version.
+- Vulnerabilities are reported privately, see `SECURITY.md`.
+
 ## Updates must preserve user settings
 
 - Never rename config keys or storage keys without a migration.
