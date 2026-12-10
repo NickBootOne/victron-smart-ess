@@ -31,6 +31,9 @@ export interface DaySummary {
   charge_quarters: number;
   sell_quarters: number;
   expected_margin_eur: number | null;
+  no_charge_reason?: string | null;
+  no_charge_value?: number | null;
+  no_charge_limit?: number | null;
 }
 
 export interface Plan {

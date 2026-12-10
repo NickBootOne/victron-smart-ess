@@ -386,3 +386,47 @@ def test_missing_price_slots_are_skipped():
         PlanInput(slots, settings(), limits(), datetime.combine(DAY, time(0, 5), AMS), AMS)
     )
     assert plan.slots[5].candidate is None and plan.slots[5].action is Action.IDLE
+
+
+def test_sell_margin_uses_only_the_charge_quarters_it_needs():
+    # 4 sells of 1.25 kWh need 5 kWh: three quarters of 1.8 kWh at 0.29, not the
+    # average of all 16 candidates. 0.39 - 0.29 / 0.9 = 0.0678 >= 0.06.
+    prices = [0.29] * 3 + [0.31] * 13 + [0.35] * 76 + [0.39] * 4
+    plan = plan_for(prices, strategy=Strategy.BALANCED, min_margin=0.06)
+    sells = actions(plan, Action.SELL)
+    assert len(sells) == 4
+    assert all(abs(s.margin - (0.39 - 0.29 / 0.9)) < 1e-9 for s in sells)
+    assert [s.buy for s in actions(plan, Action.CHARGE)] == [0.29] * 3
+
+
+def test_sell_margin_rises_in_cost_when_more_energy_is_needed():
+    # One cheap quarter (1.8 kWh) covers the first sell (1.25 kWh) and part of the second.
+    prices = [0.10] + [0.30] * 15 + [0.35] * 76 + [0.60] * 4
+    plan = plan_for(prices, strategy=Strategy.MAX_TRADING, absolute_charge_price=0.0)
+    margins = [s.margin for s in plan.slots if s.candidate is Action.SELL]
+    assert margins == sorted(margins, reverse=True)
+    assert abs(margins[0] - (0.60 - 0.10 / 0.9)) < 1e-9
+    assert abs(margins[-1] - (0.60 - 0.30 / 0.9)) < 1e-9
+
+
+def test_explains_why_nothing_is_charged():
+    def why(prices=None, **kw):
+        day = plan_for(prices or profile(), **kw).days[0]
+        return day.no_charge_reason, day.no_charge_value, day.no_charge_limit
+
+    assert why() == (None, None, None)  # charging is planned
+    assert why(strategy=Strategy.CHEAP_CHARGE_ONLY) == ("above_fixed_price", 0.18, 0.14)
+    assert why(auto_charge=False)[0] == "auto_charge_disabled"
+    assert why(charge_quarters=0)[0] == "charge_quarters_zero"
+    assert why(strategy=Strategy.MANUAL)[0] is None
+    window = [{"start": "00:00", "end": "24:00", "action": "charge"}]
+    assert why(blocked_windows=window)[0] == "charge_blocked"
+    assert why([0.10] * 96, blocked_windows=window)[0] == "charge_blocked"
+    reason, best, needed = why([0.30] * 16 + [0.34] * 76 + [0.39] * 4)
+    assert (reason, needed) == ("margin_below_minimum", 0.08)
+    assert abs(best - (0.39 - 0.30 / 0.9)) < 1e-4
+
+
+def test_no_explanation_without_prices():
+    plan = plan_for(profile())
+    assert plan.days[1].no_charge_reason is None  # tomorrow has no prices yet

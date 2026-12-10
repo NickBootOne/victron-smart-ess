@@ -4,6 +4,27 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.07
+
+### Summary
+EN: Fixes charging and selling being blocked by "setpoint feedback differs", and explains on the card why no charging is planned.
+NL: Lost op dat laden en verkopen geblokkeerd werden door "terugmelding setpoint wijkt af", en legt op de kaart uit waarom er geen laden gepland is.
+
+### Highlights
+- 🔓 Control is no longer blocked when Victron clears the temporary setpoint while nothing is being charged or sold. That is normal behaviour.
+- 💡 Planning now tells you why no charging is planned, for example "the best margin is € 0.066 per kWh, and your minimum is € 0.080".
+- 🏷️ "Cheap charging only" is now called "Charge below fixed price only", and every strategy has a short explanation.
+
+### Changed
+- 💶 The sell margin is based on the charge quarters that are really needed, instead of the average of all charge quarters. Profitable trades are rejected less often.
+
+### Fixed
+- 📅 Netting now ends exactly at midnight local time. The first hour of 1 January 2027 was still calculated with netting.
+- 🔁 The temporary setpoint is refreshed at the configured interval while charging or selling; every other refresh could be skipped.
+
+### Safety
+- 🛡️ The setpoint feedback is now checked reliably during charging and selling. After a real deviation, control stays blocked for at least 5 minutes when Victron reports no setpoint.
+
 ## 2026.12.06
 
 ### Summary

@@ -399,7 +399,7 @@
           "max_self_consumption": "Maximaal eigen verbruik",
           "balanced": "Gebalanceerd",
           "max_trading": "Maximale markthandel",
-          "cheap_charge_only": "Alleen goedkoop inkopen",
+          "cheap_charge_only": "Alleen laden onder vaste prijs",
           "manual": "Volledig handmatig"
         }
       }
@@ -431,7 +431,7 @@
         "max_self_consumption": "Maximaal eigen verbruik",
         "balanced": "Gebalanceerd",
         "max_trading": "Maximale markthandel",
-        "cheap_charge_only": "Alleen goedkoop inkopen",
+        "cheap_charge_only": "Alleen laden onder vaste prijs",
         "manual": "Volledig handmatig"
       }
     },

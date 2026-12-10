@@ -27,8 +27,8 @@ import {
   type Period,
 } from "./format";
 import { code, langOf, t } from "./localize";
-import { NOTIFY_EVENTS, OPTION_LABELS, SETTINGS, changePayload, getSetting, type SettingField } from "./settings-schema";
-import type { CardConfig, HomeAssistant, PlanSlot, Snapshot } from "./types";
+import { NOTIFY_EVENTS, OPTION_HELP, OPTION_LABELS, SETTINGS, changePayload, getSetting, type SettingField } from "./settings-schema";
+import type { DaySummary, CardConfig, HomeAssistant, PlanSlot, Snapshot } from "./types";
 import { VERSION } from "./version";
 
 type Tab = "overview" | "planning" | "settings" | "history" | "diagnostics";
@@ -345,6 +345,14 @@ export class VictronSmartEssCard extends LitElement {
     return slots.filter((s) => (localDate(s.start, d.time_zone) === today) === (this._day === "today"));
   }
 
+  /** Why a day has no charging planned; the reason and the figures come from the engine. */
+  private _noChargeNote(day: DaySummary | null | undefined): string | null {
+    if (!day?.no_charge_reason) return null;
+    return this.tr(`nocharge.${day.no_charge_reason}`)
+      .replace("{value}", fmtPrice(day.no_charge_value, this.loc))
+      .replace("{limit}", fmtPrice(day.no_charge_limit, this.loc));
+  }
+
   private _renderPlanning(d: Snapshot): TemplateResult {
     const lang = this.uiLang;
     const plan = d.plan;
@@ -354,6 +362,7 @@ export class VictronSmartEssCard extends LitElement {
     const summary = this._day === "both" ? null : plan.days[dayIndex];
     const selected = plan.slots.find((s) => slotKey(s.start) === this._selected) ?? null;
     const sellNote = this._sellNote(d);
+    const noCharge = this._noChargeNote(summary);
     return html`
       <div class="segmented">
         ${(["today", "tomorrow", "both"] as const).map(
@@ -361,6 +370,7 @@ export class VictronSmartEssCard extends LitElement {
         )}
       </div>
       ${!plan.tomorrow_available ? html`<div class="note">${this.tr("tomorrow_unavailable")}</div>` : nothing}
+      ${noCharge ? html`<div class="note">${noCharge}</div>` : nothing}
       ${sellNote ? html`<div class="note info">${sellNote}</div>` : nothing}
       ${slots.length
         ? html`<div class="chart-wrap">
@@ -444,6 +454,7 @@ export class VictronSmartEssCard extends LitElement {
     let value = getSetting(d.settings, field.key);
     if (field.type === "percent" && typeof value === "number") value = Math.round(value * 1000) / 10;
     const onChange = (raw: any) => this._ws("update_settings", { changes: changePayload(field, raw) });
+    const optionHelp = field.type === "select" ? OPTION_HELP[String(value)] : undefined;
     let input: TemplateResult;
     if (field.type === "boolean") {
       input = html`<input type="checkbox" class="switch" role="switch" .checked=${!!value} ?disabled=${!admin} @change=${(e: Event) => onChange((e.target as HTMLInputElement).checked)} />`;
@@ -457,7 +468,7 @@ export class VictronSmartEssCard extends LitElement {
       input = html`<span class="num"><input type="number" .value=${String(value ?? "")} min=${field.min ?? ""} max=${field.max ?? ""} step=${field.step ?? "any"} ?disabled=${!admin}
           @change=${(e: Event) => onChange((e.target as HTMLInputElement).value)} />${field.unit ? html`<span class="unit">${field.unit}</span>` : nothing}</span>`;
     }
-    return html`<div class="field"><div class="flabel">${field.label[lang]}</div><div class="finput">${input}</div><div class="fhelp">${field.help[lang]}</div></div>`;
+    return html`<div class="field"><div class="flabel">${field.label[lang]}</div><div class="finput">${input}</div><div class="fhelp">${field.help[lang]}${optionHelp ? html`<div class="fhelp-option">${optionHelp[lang]}</div>` : nothing}</div></div>`;
   }
 
   private _renderSettings(d: Snapshot): TemplateResult {
@@ -785,9 +796,10 @@ export class VictronSmartEssCard extends LitElement {
     .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 8px 0; border-top: 1px solid var(--divider-color); }
     .field .fhelp { grid-column: 1 / -1; }
     .finput { justify-self: end; max-width: 60vw; }
-    .finput select { max-width: 190px; }
+    .finput select { max-width: min(260px, 60vw); }
     .field.col { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
     .flabel { font-size: 0.95em; }
+    .fhelp-option { margin-top: 4px; color: var(--primary-text-color); }
     .fhelp { font-size: 0.78em; color: var(--secondary-text-color); }
     .num { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     .unit { font-size: 0.8em; color: var(--secondary-text-color); }

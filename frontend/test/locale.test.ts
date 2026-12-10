@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { t } from "../src/localize";
+import { OPTION_HELP, OPTION_LABELS, SETTINGS } from "../src/settings-schema";
 import { fmtDateTime, fmtHour, fmtNumber, fmtPower, fmtPrice, fmtTime, fmtLongDate, fmtPeriodKey, fmtQuarters, labelHours, limitRows, makeLoc } from "../src/format";
 
 const ISO = "2026-12-09T14:30:00+00:00"; // 15:30 in Amsterdam
@@ -84,5 +86,32 @@ describe("tab helpers", () => {
     expect(labelHours(7)).toBe(2); // 28 px per hour -> every 2 h
     expect(labelHours(3.5)).toBe(3); // 14 px per hour -> every 3 h
     expect(labelHours(1.7)).toBe(6);
+  });
+});
+
+describe("strategy and planning explanations", () => {
+  it("explains every strategy in both languages", () => {
+    const strategy = SETTINGS.find((f) => f.key === "strategy");
+    for (const option of strategy?.options ?? []) {
+      expect(OPTION_LABELS[option].nl).toBeTruthy();
+      expect(OPTION_HELP[option].en).toBeTruthy();
+      expect(OPTION_HELP[option].nl).toBeTruthy();
+    }
+  });
+
+  it("has a text for every reason the engine can report", () => {
+    // keep in sync with _explain_no_charge in engine/planner.py
+    const codes = [
+      "above_fixed_price",
+      "margin_below_minimum",
+      "auto_charge_disabled",
+      "charge_quarters_zero",
+      "charge_blocked",
+      "no_charge_candidates",
+      "no_useful_charge",
+    ];
+    for (const c of codes) {
+      for (const lang of ["en", "nl"] as const) expect(t(lang, `nocharge.${c}`)).not.toBe(`nocharge.${c}`);
+    }
   });
 });

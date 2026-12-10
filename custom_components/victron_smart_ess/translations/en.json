@@ -399,7 +399,7 @@
           "max_self_consumption": "Maximum self-consumption",
           "balanced": "Balanced",
           "max_trading": "Maximum market trading",
-          "cheap_charge_only": "Cheap charging only",
+          "cheap_charge_only": "Charge below fixed price only",
           "manual": "Fully manual"
         }
       }
@@ -431,7 +431,7 @@
         "max_self_consumption": "Maximum self-consumption",
         "balanced": "Balanced",
         "max_trading": "Maximum market trading",
-        "cheap_charge_only": "Cheap charging only",
+        "cheap_charge_only": "Charge below fixed price only",
         "manual": "Fully manual"
       }
     },

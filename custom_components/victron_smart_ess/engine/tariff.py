@@ -7,20 +7,22 @@ require a settings change, not a rewrite of the trading engine.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, tzinfo
 
 from .models import PriceSlot, RawPrice
 from .settings import BuyModel, SellModel, TariffSettings
 
 
-def _netting_active(tariff: TariffSettings, start: datetime) -> bool:
+def _netting_active(tariff: TariffSettings, start: datetime, tz: tzinfo | None) -> bool:
+    """``netting_end`` is a local calendar date; providers deliver UTC start times."""
     if not tariff.netting_enabled:
         return False
     try:
         end = date.fromisoformat(tariff.netting_end)
     except ValueError:
         return False
-    return start.date() < end
+    local = start if tz is None else start.astimezone(tz)
+    return local.date() < end
 
 
 def buy_price(raw: RawPrice, tariff: TariffSettings) -> tuple[float | None, str]:
@@ -36,9 +38,11 @@ def buy_price(raw: RawPrice, tariff: TariffSettings) -> tuple[float | None, str]
     return value, "formula"
 
 
-def sell_price(raw: RawPrice, tariff: TariffSettings) -> tuple[float | None, str]:
+def sell_price(
+    raw: RawPrice, tariff: TariffSettings, tz: tzinfo | None = None
+) -> tuple[float | None, str]:
     """Return (sell price, basis). Netting overrides the sell model while active."""
-    if _netting_active(tariff, raw.start):
+    if _netting_active(tariff, raw.start, tz):
         buy, _ = buy_price(raw, tariff)
         return (None if buy is None else buy - tariff.sell_fee), "netting"
     model = tariff.sell_model
@@ -72,11 +76,13 @@ def _sell_formula(market: float, tariff: TariffSettings) -> float:
     return value
 
 
-def apply_tariff(raw_prices: list[RawPrice], tariff: TariffSettings) -> list[PriceSlot]:
+def apply_tariff(
+    raw_prices: list[RawPrice], tariff: TariffSettings, tz: tzinfo | None = None
+) -> list[PriceSlot]:
     slots: list[PriceSlot] = []
     for raw in raw_prices:
         buy, buy_basis = buy_price(raw, tariff)
-        sell, sell_basis = sell_price(raw, tariff)
+        sell, sell_basis = sell_price(raw, tariff, tz)
         slots.append(
             PriceSlot(
                 start=raw.start,

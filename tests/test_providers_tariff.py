@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -278,3 +279,14 @@ def test_invalid_netting_end_disables_netting():
     tariff = TariffSettings(netting_end="not-a-date", sell_model=SellModel.MARKET)
     raw = _raw(datetime(2026, 6, 1, tzinfo=UTC))
     assert sell_price(raw, tariff) == (0.10, "market")
+
+
+def test_netting_ends_at_local_midnight():
+    """1 January 00:00 in Amsterdam is 31 December 23:00 UTC."""
+    tz = ZoneInfo("Europe/Amsterdam")
+    tariff = TariffSettings(sell_model=SellModel.CONSUMER_EXCL_TAX)
+    raw = [
+        _raw(datetime(2026, 12, 31, 22, 45, tzinfo=UTC)),
+        _raw(datetime(2026, 12, 31, 23, 0, tzinfo=UTC)),
+    ]
+    assert [s.sell_basis for s in apply_tariff(raw, tariff, tz)] == ["netting", "consumer_excl_tax"]

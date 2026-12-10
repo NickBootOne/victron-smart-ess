@@ -7,6 +7,8 @@ Two methods:
   Active charge/sell targets are refreshed periodically. The GX fallback timeout for an
   override that is no longer refreshed is NOT documented by Victron, so no fixed return time
   is assumed: on stop or safety block the normal setpoint is written explicitly.
+  While idle the override is not refreshed. The GX then clears it (state "unknown") and
+  uses its own ESS setpoint again; that is normal and not a read-back error.
 * ``permanent`` (explicit opt-in): writes ``/Settings/CGwacs/AcPowerSetPoint`` (flash).
   Writes are rate limited to protect the GX flash memory.
 
@@ -29,6 +31,10 @@ _LOGGER = logging.getLogger(__name__)
 
 WRITE_TIMEOUT_S = 10
 READBACK_GRACE_S = 15
+# After read-back errors an empty override proves nothing; wait before trying again.
+READBACK_RETRY_S = 300
+# Timer jitter: without this margin every other refresh tick would be skipped.
+REFRESH_MARGIN_S = 1
 BAD_STATES = ("unavailable", "unknown", "none", "")
 
 
@@ -39,6 +45,8 @@ class ActuatorState:
     desired_w: int | None = None
     written_w: int | None = None
     last_write: float | None = None
+    written_since: float | None = None  # first write of the current value
+    last_mismatch: float | None = None
     write_failures: int = 0
     readback_mismatches: int = 0
     readback_w: float | None = None
@@ -83,9 +91,14 @@ class SetpointActuator:
     def check_readback(self, tolerance_w: int) -> None:
         """Compare the entity state with what we wrote (after a grace period)."""
         st = self.state
-        if not st.entity_id or st.written_w is None or st.last_write is None:
+        if not st.entity_id or st.written_w is None or st.written_since is None:
             return
-        if time.monotonic() - st.last_write < READBACK_GRACE_S:
+        if not st.controlling:  # released: the setpoint is no longer ours to verify
+            st.readback_mismatches = 0
+            return
+        # Measured from the first write of this value: refreshes must not postpone the check.
+        now = time.monotonic()
+        if now - st.written_since < READBACK_GRACE_S:
             return
         state = self.hass.states.get(st.entity_id)
         value: float | None = None
@@ -95,8 +108,19 @@ class SetpointActuator:
             except ValueError:
                 value = None
         st.readback_w = value
+        if (
+            value is None
+            and not st.active
+            and st.method != CONTROL_PERMANENT
+            and self.entity_available()
+        ):
+            # Idle and the GX cleared the override: it uses its own ESS setpoint again.
+            if st.last_mismatch is None or now - st.last_mismatch >= READBACK_RETRY_S:
+                st.readback_mismatches = 0
+            return
         if value is None or abs(value - st.written_w) > tolerance_w:
             st.readback_mismatches += 1
+            st.last_mismatch = now
         else:
             st.readback_mismatches = 0
 
@@ -122,7 +146,7 @@ class SetpointActuator:
         if st.method == CONTROL_PERMANENT:
             due = changed and (force or age is None or age >= PERMANENT_MIN_WRITE_INTERVAL_S)
         else:
-            refresh_due = active and (age is None or age >= refresh_s)
+            refresh_due = active and (age is None or age >= refresh_s - REFRESH_MARGIN_S)
             due = force or changed or refresh_due or not st.controlling
         if not due:
             st.active = active
@@ -154,6 +178,7 @@ class SetpointActuator:
             st.last_error = "entity_unavailable"
             return False
         async with self._lock:
+            started = time.monotonic()
             try:
                 async with asyncio.timeout(WRITE_TIMEOUT_S):
                     await self.hass.services.async_call(
@@ -169,8 +194,10 @@ class SetpointActuator:
                 return False
         st.write_failures = 0
         st.last_error = None
+        if st.written_w != value or not st.controlling or st.written_since is None:
+            st.written_since = time.monotonic()
         st.written_w = value
-        st.last_write = time.monotonic()
+        st.last_write = started
         st.writes_total += 1
         st.history.append({"t": time.time(), "w": value})
         del st.history[:-20]

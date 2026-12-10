@@ -13,11 +13,12 @@ engine.
    When prices are equal, the earliest quarter wins.
 3. **Sell candidates** are the `sell_quarters` most expensive sell quarters (default 4).
 4. **Margin check.**
-   - The cost basis is the average buy price of the charge candidates.
+   - The cost basis is the buy price of the cheapest charge candidates that are needed to
+     replace the sold energy. The highest sell price gets the cheapest energy.
    - A sell quarter is kept only when:
 
      ```
-     sell × round_trip_efficiency − cost_basis − wear_cost ≥ min_margin
+     sell − cost_basis / round_trip_efficiency − wear_cost ≥ min_margin
      ```
 
    - The `balanced` strategy also rejects a sale when it is worth more to keep the energy
@@ -40,6 +41,10 @@ Every quarter records **why** it was chosen and why candidates were rejected (fo
 `margin_too_low`, `better_for_self_use`, `blocked_window`). The card shows these reasons
 when you click a quarter.
 
+When a day has no charging planned, the engine also reports the main reason
+(`no_charge_reason`) with the best value found and the limit it had to meet. The Planning
+tab shows it above the chart.
+
 ## Strategies
 
 | Strategy | Behaviour |
@@ -47,7 +52,7 @@ when you click a quarter.
 | `balanced` (default) | Trades only when it beats self-use |
 | `max_trading` | Sells whenever the margin is met |
 | `max_self_consumption` | Charges cheaply, keeps energy for the house, no selling |
-| `cheap_charge_only` | Only the absolute cheap-price rule charges |
+| `cheap_charge_only` | Shown as "Charge below fixed price only". Charges only at or below `absolute_charge_price`; ignores the margin and never sells |
 | `manual` | Only your manual overrides act |
 
 ## Decision (every 30 s and every quarter)

@@ -12,7 +12,8 @@ Algorithm (per calendar day, or one rolling 24 h window):
    A quarter can never be both.
 4. Financially validate candidates:
    * sell:   sell - cost_basis / efficiency - wear >= min_margin, where cost_basis is the
-             average buy price of the charge candidates (replacement cost). In the
+             buy price of the cheapest charge candidates needed to replace the sold
+             energy, the highest sell price first (replacement cost). In the
              balanced strategy a sell must also beat the expected future buy price
              (keeping the energy for own use would otherwise be worth more).
    * charge: justified by (a) the absolute cheap price, (b) energy-matched future sells
@@ -134,6 +135,7 @@ def build_plan(inp: PlanInput) -> Plan:
 
     strategy = settings.strategy
     charge_candidates: list[PlanSlot] = []
+    sell_kwh = abs(sell_setpoint(settings, limits)) * QUARTER_H / 1000
     cost_basis_by_slot: dict[int, float] = {}
 
     for group in groups:
@@ -159,11 +161,16 @@ def build_plan(inp: PlanInput) -> Plan:
                 : settings.sell_quarters
             ]
         if ranked_charge:
-            basis = fmean(s.buy for s in ranked_charge if s.buy is not None)
+            supply = [
+                (s.buy, charge_setpoint(s.buy, settings, limits) * QUARTER_H / 1000 * eff)
+                for s in ranked_charge
+                if s.buy is not None
+            ]
+            bases = _replacement_costs(supply, sell_kwh, len(ranked_sell))
         else:
             buys = [s.buy for s in group if s.buy is not None]
-            basis = min(buys) if buys else 0.0
-        for slot in ranked_sell:
+            bases = [min(buys) if buys else 0.0] * len(ranked_sell)
+        for slot, basis in zip(ranked_sell, bases, strict=True):
             slot.candidate = Action.SELL
             slot.reasons.append("most_expensive_quarter")
             cost_basis_by_slot[id(slot)] = basis
@@ -220,7 +227,6 @@ def build_plan(inp: PlanInput) -> Plan:
             * max(len(groups), 1)
         )
     total_allocated = 0.0
-    sell_kwh = abs(sell_setpoint(settings, limits)) * QUARTER_H / 1000
     for sell in sorted(approved_sells, key=lambda s: (-(s.sell or 0.0), s.start)):
         need = sell_kwh
         for charge in sorted(charge_candidates, key=lambda s: (s.buy, s.start)):
@@ -336,6 +342,70 @@ def build_plan(inp: PlanInput) -> Plan:
     )
 
 
+def _replacement_costs(
+    supply: list[tuple[float, float]], need_kwh: float, count: int
+) -> list[float]:
+    """Buy price per kWh of the energy that replaces each of ``count`` sell quarters.
+
+    ``supply`` holds (price, deliverable kWh), cheapest first. Every sell quarter uses the
+    cheapest energy that is left; a shortage is valued at the most expensive candidate.
+    """
+    left = [list(item) for item in supply]
+    costs: list[float] = []
+    for _ in range(count):
+        if need_kwh <= 0:
+            costs.append(supply[0][0])
+            continue
+        need, cost = need_kwh, 0.0
+        for item in left:
+            amount = min(need, item[1])
+            cost += amount * item[0]
+            item[1] -= amount
+            need -= amount
+            if need <= 0:
+                break
+        costs.append((cost + need * supply[-1][0]) / need_kwh)
+    return costs
+
+
+def _explain_no_charge(
+    slots: list[PlanSlot], settings: Settings, tz: tzinfo
+) -> tuple[str | None, float | None, float | None]:
+    """Main reason why a day has no charge quarter: (code, best value, limit)."""
+    buys = [s.buy for s in slots if s.buy is not None]
+    if not buys or any(s.action is Action.CHARGE for s in slots):
+        return None, None, None
+    if settings.strategy is Strategy.MANUAL:
+        return None, None, None  # covered by the manual_strategy note
+    if not settings.auto_charge:
+        return "auto_charge_disabled", None, None
+    cheapest, fixed = min(buys), settings.absolute_charge_price
+    if cheapest <= fixed:
+        return "charge_blocked", None, None
+    if settings.strategy is Strategy.CHEAP_CHARGE_ONLY:
+        return "above_fixed_price", cheapest, fixed
+    if settings.charge_quarters == 0:
+        return "charge_quarters_zero", None, None
+    sells = settings.strategy in SELLING_STRATEGIES and settings.auto_sell
+    charge = [s for s in slots if s.candidate is Action.CHARGE]
+    if not charge:
+        # Rolling horizon: the cheapest quarters can all fall on the other day.
+        blocked = all(
+            s.override in ("idle", "block")
+            or _in_blocked_window(
+                PriceSlot(s.start, s.end, s.buy, s.sell), settings, tz, Action.CHARGE
+            )
+            for s in slots
+        )
+        return ("charge_blocked" if blocked else "no_charge_candidates"), None, None
+    margins = [s.margin for s in charge if s.margin is not None]
+    if sells:
+        margins += [s.margin for s in slots if s.candidate is Action.SELL and s.margin is not None]
+    if margins and max(margins) < settings.min_margin:
+        return "margin_below_minimum", round(max(margins), 5), settings.min_margin
+    return "no_useful_charge", None, None
+
+
 def _expected_quarters(day: date, tz: tzinfo) -> int:
     start = datetime.combine(day, time.min, tz)
     end = datetime.combine(day + timedelta(days=1), time.min, tz)
@@ -350,6 +420,7 @@ def _summarise(
     sell_slots = [s for s in slots if s.action is Action.SELL and s.margin is not None]
     sell_kwh = abs(sell_setpoint(settings, limits)) * QUARTER_H / 1000
     margin = round(sum((s.margin or 0.0) * sell_kwh for s in sell_slots), 4) if sell_slots else None
+    reason, value, limit = _explain_no_charge(slots, settings, tz)
     return DaySummary(
         date=day.isoformat(),
         complete=len(buys) >= _expected_quarters(day, tz),
@@ -363,6 +434,9 @@ def _summarise(
         charge_quarters=sum(1 for s in slots if s.action is Action.CHARGE),
         sell_quarters=sum(1 for s in slots if s.action is Action.SELL),
         expected_margin_eur=margin,
+        no_charge_reason=reason,
+        no_charge_value=value,
+        no_charge_limit=limit,
     )
 
 

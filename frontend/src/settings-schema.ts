@@ -28,7 +28,7 @@ export const OPTION_LABELS: Record<string, { en: string; nl: string }> = {
   max_self_consumption: { en: "Maximum self-consumption", nl: "Maximaal eigen verbruik" },
   balanced: { en: "Balanced", nl: "Gebalanceerd" },
   max_trading: { en: "Maximum market trading", nl: "Maximale markthandel" },
-  cheap_charge_only: { en: "Cheap charging only", nl: "Alleen goedkoop inkopen" },
+  cheap_charge_only: { en: "Charge below fixed price only", nl: "Alleen laden onder vaste prijs" },
   manual: { en: "Fully manual", nl: "Volledig handmatig" },
   calendar_day: { en: "Per calendar day", nl: "Per kalenderdag" },
   rolling: { en: "Rolling 24 hours", nl: "Voortschrijdend 24 uur" },
@@ -38,6 +38,30 @@ export const OPTION_LABELS: Record<string, { en: string; nl: string }> = {
   same_as_buy: { en: "Same as buy price (netting)", nl: "Gelijk aan inkoopprijs (saldering)" },
   consumer_excl_tax: { en: "Consumer price excl. energy tax", nl: "Consumentenprijs excl. energiebelasting" },
   market: { en: "Bare market price", nl: "Kale marktprijs" },
+};
+
+/** What the selected option does, shown below the select. */
+export const OPTION_HELP: Record<string, { en: string; nl: string }> = {
+  max_self_consumption: {
+    en: "Charges in the cheapest quarters when that pays off later, and keeps the energy for your home. Never sells.",
+    nl: "Laadt in de goedkoopste kwartieren als dat later genoeg oplevert, en bewaart de energie voor je huis. Verkoopt nooit.",
+  },
+  balanced: {
+    en: "Charges in the cheapest quarters and sells in the most expensive ones, but only when selling is worth more than using the energy yourself.",
+    nl: "Laadt in de goedkoopste kwartieren en verkoopt in de duurste, maar alleen als verkopen meer oplevert dan zelf gebruiken.",
+  },
+  max_trading: {
+    en: "Sells as soon as the minimum margin is met, even when using the energy yourself is worth more.",
+    nl: "Verkoopt zodra de minimale marge gehaald wordt, ook als zelf gebruiken meer waard is.",
+  },
+  cheap_charge_only: {
+    en: "Charges only at or below the absolute cheap charge price. Ignores the margin and the cheapest quarters of the day. Never sells.",
+    nl: "Laadt alleen op of onder de absolute goedkope laadprijs. Kijkt niet naar de marge of de goedkoopste kwartieren van de dag. Verkoopt nooit.",
+  },
+  manual: {
+    en: "Does only what you set per quarter in Planning.",
+    nl: "Doet alleen wat je zelf per kwartier instelt bij Planning.",
+  },
 };
 
 export const SETTINGS: SettingField[] = [

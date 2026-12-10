@@ -223,7 +223,10 @@ OPTIONS = {
         "max_self_consumption": ("Maximum self-consumption", "Maximaal eigen verbruik"),
         "balanced": ("Balanced", "Gebalanceerd"),
         "max_trading": ("Maximum market trading", "Maximale markthandel"),
-        "cheap_charge_only": ("Cheap charging only", "Alleen goedkoop inkopen"),
+        "cheap_charge_only": (
+            "Charge below fixed price only",
+            "Alleen laden onder vaste prijs",
+        ),
         "manual": ("Fully manual", "Volledig handmatig"),
     },
     "provider": {

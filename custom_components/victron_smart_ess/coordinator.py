@@ -297,7 +297,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         settings = self.settings
 
         raw_prices, price_info = self._read_prices(now)
-        slots = apply_tariff(raw_prices, settings.tariff)
+        slots = apply_tariff(raw_prices, settings.tariff, tz)
         current = next((s for s in slots if s.start <= now < s.end), None)
         price_info["current_buy"] = current.buy if current else None
         price_info["current_sell"] = current.sell if current else None

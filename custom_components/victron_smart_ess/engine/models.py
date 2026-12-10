@@ -109,6 +109,11 @@ class DaySummary:
     charge_quarters: int
     sell_quarters: int
     expected_margin_eur: float | None
+    # Why no charging is planned (None when charging is planned or prices are missing),
+    # with the best value found and the limit it had to meet.
+    no_charge_reason: str | None = None
+    no_charge_value: float | None = None
+    no_charge_limit: float | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {k: getattr(self, k) for k in self.__slots__}  # type: ignore[attr-defined]

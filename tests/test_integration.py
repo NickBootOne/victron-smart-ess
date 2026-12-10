@@ -156,6 +156,28 @@ async def test_unknown_soc_restores_normal_setpoint(hass: HomeAssistant, freezer
     assert writes[-1].data["value"] == -30
 
 
+async def test_idle_with_cleared_override_stays_unblocked(
+    hass: HomeAssistant, freezer, writes
+) -> None:
+    """The GX clears the RAM override while idle; that must not block later charging."""
+    freezer.move_to(NOW)
+    set_states(hass, soc="40")
+    entry = await setup_entry(hass)
+    c = entry.runtime_data
+    c.settings_manager.update({"simulation": False, "control_mode": "normal_ess"})
+    await c.async_refresh()
+    assert writes[-1].data["value"] == -30
+    for _ in range(5):
+        c.actuator.state.written_since -= 60
+        await c.async_refresh()
+    assert "readback_mismatch" not in c.data.safety.codes()
+    assert c.data.safety.control_allowed
+    await c.async_set_mode("force_charge")
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert writes[-1].data["value"] == 8000
+
+
 async def test_write_failures_block_control(hass: HomeAssistant, freezer) -> None:
     freezer.move_to(NOW)
     set_states(hass, soc="40")
