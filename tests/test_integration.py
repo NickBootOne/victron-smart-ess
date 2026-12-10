@@ -9,13 +9,14 @@ pytest.importorskip("fcntl", reason="Home Assistant test harness needs a POSIX s
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.victron_smart_ess.const import DOMAIN
 from custom_components.victron_smart_ess.diagnostics import async_get_config_entry_diagnostics
 
-from .conftest import RAM, SOC, entry_data, set_states
+from .conftest import DESS, PERMANENT, RAM, SOC, entry_data, set_states
 
 NOW = "2026-12-09T02:05:00+01:00"
 
@@ -94,6 +95,82 @@ async def test_simulation_never_writes_even_when_forced(
         "number", "set_value", {"entity_id": RAM, "value": 1}, blocking=True
     )
     assert len(writes) == 1
+
+
+@pytest.mark.parametrize("method", ["temporary", "permanent"])
+@pytest.mark.parametrize("mode", ["force_charge", "force_sell"])
+async def test_switching_on_simulation_stops_active_action(
+    hass: HomeAssistant, freezer, writes, method: str, mode: str
+) -> None:
+    entity = RAM if method == "temporary" else PERMANENT
+    soc = "40" if mode == "force_charge" else "90"
+    freezer.move_to(NOW)
+    set_states(hass, soc=soc)
+    entry = await setup_entry(hass, method=method)
+    c = entry.runtime_data
+    c.settings_manager.update({"simulation": False})
+    await c.async_set_mode(mode)
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert abs(writes[-1].data["value"]) >= 5000
+    count = len(writes)
+    c.settings_manager.update({"simulation": True})
+    for _ in range(3):
+        await c.async_refresh()
+        await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [w.data for w in writes[count:]] == [{"entity_id": entity, "value": -30}]
+
+
+async def test_failed_hand_back_in_simulation_is_retried(
+    hass: HomeAssistant, freezer, writes
+) -> None:
+    freezer.move_to(NOW)
+    set_states(hass, soc="40")
+    entry = await setup_entry(hass)
+    c = entry.runtime_data
+    c.settings_manager.update({"simulation": False})
+    await c.async_set_mode("force_charge")
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    count = len(writes)
+    hass.states.async_set(RAM, "unavailable")
+    c.settings_manager.update({"simulation": True})
+    for _ in range(2):
+        await c.async_refresh()
+        await hass.async_block_till_done()
+    assert len(writes) == count
+    assert "setpoint_not_restored" in c.data.safety.codes()
+    issue_id = f"{entry.entry_id}_setpoint_not_restored"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    hass.states.async_set(RAM, "8000")
+    for _ in range(2):
+        await c.async_refresh()
+        await hass.async_block_till_done()
+    assert [w.data["value"] for w in writes[count:]] == [-30]
+    assert "setpoint_not_restored" not in c.data.safety.codes()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_simulation_does_not_write_when_dess_took_over(
+    hass: HomeAssistant, freezer, writes
+) -> None:
+    freezer.move_to(NOW)
+    set_states(hass, soc="40")
+    entry = await setup_entry(hass)
+    c = entry.runtime_data
+    c.settings_manager.update({"simulation": False})
+    await c.async_set_mode("force_charge")
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    count = len(writes)
+    hass.states.async_set(DESS, "auto_vrm")
+    c.settings_manager.update({"simulation": True})
+    await c.async_refresh()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(writes) == count
 
 
 async def test_turning_off_simulation_requires_confirmed_limits(

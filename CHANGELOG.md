@@ -4,6 +4,18 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.08
+
+### Summary
+EN: Switching on simulation now also stops a charge or sell action that is already running.
+NL: Simulatie aanzetten stopt nu ook een laad- of verkoopactie die al loopt.
+
+### Fixed
+- 🛑 When you switch on simulation during charging or selling, the normal setpoint is written back to Victron once. Before, the action could continue, especially with the permanent setpoint.
+
+### Safety
+- ⚠️ If writing the normal setpoint back fails, it is retried automatically, and you see a warning on the card and in Repairs.
+
 ## 2026.12.07
 
 ### Summary

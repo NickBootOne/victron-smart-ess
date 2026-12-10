@@ -46,5 +46,14 @@ It never changes the ESS mode, the DESS mode, BMS settings or other installation
 
 ## Simulation
 
-In simulation mode the actuator **never** writes; this is covered by tests. The card and
+In simulation mode the integration **never** writes a charge or sell target; this is covered
+by tests. There is one exception, to stop safely: if simulation is switched on while the
+integration holds the setpoint, it writes the normal setpoint once.
+
+- If that write fails, it is retried on every update and shown as `setpoint_not_restored` on
+  the card and in Repairs.
+- Nothing is written when DESS is in control.
+- An installation that starts in simulation never writes at all.
+
+The card and
 the entities show what *would* be written.

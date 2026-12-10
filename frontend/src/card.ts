@@ -239,7 +239,7 @@ export class VictronSmartEssCard extends LitElement {
     const soc = r.soc as number | null;
     const s = d.settings;
     const commOk = !(d.safety?.issues ?? []).some((i) =>
-      ["setpoint_entity_unavailable", "write_failures", "readback_mismatch", "soc_stale"].includes(i.code),
+      ["setpoint_entity_unavailable", "write_failures", "readback_mismatch", "setpoint_not_restored", "soc_stale"].includes(i.code),
     );
     const limits = limitRows(d, this.loc, (k) => this.tr(k));
     const margin = d.plan?.days?.[0]?.expected_margin_eur;

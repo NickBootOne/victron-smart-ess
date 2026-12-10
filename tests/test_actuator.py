@@ -112,7 +112,7 @@ def test_no_check_after_release(clock) -> None:
     gx = FakeGx()
     act = SetpointActuator(gx, "temporary", ENTITY)  # type: ignore[arg-type]
     apply(act, 8000, active=True)
-    asyncio.run(act.release(-30, simulation=False))
+    asyncio.run(act.release(-30))
     gx.state = "2500"  # someone else controls the setpoint now
     clock.t += 60
     act.check_readback(TOLERANCE)
@@ -132,5 +132,41 @@ def test_simulation_never_writes(clock) -> None:
     gx = FakeGx()
     act = SetpointActuator(gx, "temporary", ENTITY)  # type: ignore[arg-type]
     apply(act, 8000, active=True, simulation=True, force=True)
-    asyncio.run(act.release(-30, simulation=True))
+    asyncio.run(act.release(-30))
     assert gx.writes == []
+
+
+@pytest.mark.parametrize("method", ["temporary", "permanent"])
+@pytest.mark.parametrize("target", [8000, -5000])
+def test_release_hands_back_once(clock, method: str, target: int) -> None:
+    gx = FakeGx()
+    act = SetpointActuator(gx, method, ENTITY)  # type: ignore[arg-type]
+    apply(act, target, active=True)
+    clock.t += 1  # the flash rate limit must not delay stopping
+    for _ in range(3):
+        asyncio.run(act.release(-30))
+        apply(act, target, active=True, simulation=True)
+    assert gx.writes == [target, -30]
+
+
+def test_failed_release_is_reported_and_retried(clock) -> None:
+    gx = FakeGx()
+    act = SetpointActuator(gx, "permanent", ENTITY)  # type: ignore[arg-type]
+    apply(act, 8000, active=True)
+    gx.state = "unavailable"
+    asyncio.run(act.release(-30))
+    assert act.release_failed
+    assert gx.writes == [8000]
+    gx.state = "8000"
+    asyncio.run(act.release(-30))
+    assert not act.release_failed
+    assert gx.writes == [8000, -30]
+
+
+def test_forget_never_writes(clock) -> None:
+    gx = FakeGx()
+    act = SetpointActuator(gx, "temporary", ENTITY)  # type: ignore[arg-type]
+    apply(act, 8000, active=True)
+    act.forget()
+    asyncio.run(act.release(-30))
+    assert gx.writes == [8000]

@@ -222,5 +222,12 @@ def test_simulation_skips_hardware_checks():
     assert res.status == "ok"
 
 
+def test_failed_hand_back_warns_only_in_simulation():
+    res = evaluate(base_input(simulation=True, release_failed=True))
+    assert res.codes() == ["setpoint_not_restored"]
+    assert res.status == "warning"
+    assert evaluate(base_input(release_failed=True)).status == "ok"
+
+
 def test_dess_check_can_be_disabled():
     assert evaluate(base_input(dess_state="auto_vrm", dess_check=False)).status == "ok"

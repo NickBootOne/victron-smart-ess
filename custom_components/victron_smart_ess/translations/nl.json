@@ -477,6 +477,10 @@
       "title": "Terugmelding gridsetpoint wijkt af",
       "description": "{title}: {entity} meldt niet de geschreven waarde terug. Mogelijk schrijft een andere controller (Node-RED, DESS, automation) ook. Actieve aansturing is gestopt."
     },
+    "setpoint_not_restored": {
+      "title": "Normaal gridsetpoint niet teruggezet",
+      "description": "{title}: simulatie staat aan, maar het normale setpoint schrijven naar {entity} is mislukt. Het laatste laad- of verkoopsetpoint kan nog actief zijn. De integratie blijft het proberen; controleer de verbinding met de Victron GX en het gridsetpoint op de GX."
+    },
     "setpoint_entity_unavailable": {
       "title": "Gridsetpoint-entiteit niet beschikbaar",
       "description": "{title}: {entity} is niet beschikbaar. Actieve aansturing is geblokkeerd tot de entiteit weer beschikbaar is."

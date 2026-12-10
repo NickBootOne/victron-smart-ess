@@ -279,6 +279,12 @@ ISSUES = {
         "{title}: {entity} does not report the value that was written. Another controller (Node-RED, DESS, automation) may be writing too. Active control is stopped.",
         "{title}: {entity} meldt niet de geschreven waarde terug. Mogelijk schrijft een andere controller (Node-RED, DESS, automation) ook. Actieve aansturing is gestopt.",
     ),
+    "setpoint_not_restored": (
+        "Normal grid setpoint not restored",
+        "Normaal gridsetpoint niet teruggezet",
+        "{title}: simulation is on, but writing the normal setpoint to {entity} failed. The last charge or sell setpoint may still be active. The integration keeps trying; check the Victron GX connection and the grid setpoint on the GX.",
+        "{title}: simulatie staat aan, maar het normale setpoint schrijven naar {entity} is mislukt. Het laatste laad- of verkoopsetpoint kan nog actief zijn. De integratie blijft het proberen; controleer de verbinding met de Victron GX en het gridsetpoint op de GX.",
+    ),
     "setpoint_entity_unavailable": (
         "Grid setpoint entity unavailable",
         "Gridsetpoint-entiteit niet beschikbaar",

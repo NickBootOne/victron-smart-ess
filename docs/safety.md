@@ -21,6 +21,7 @@ and the result has one of three levels:
 | `limits_not_confirmed` | block_all | The installation limits are not confirmed (active mode only) |
 | `setpoint_entity_unavailable` | block_all | The setpoint entity is unavailable (active mode only) |
 | `write_failures` / `readback_mismatch` | block_all | See [victron-control.md](victron-control.md) |
+| `setpoint_not_restored` | warning | Simulation was switched on, but writing the normal setpoint back failed; it is retried |
 | `battery_temp_out_of_range` | block_trading | Battery temperature outside the configured range |
 | `battery_temp_unavailable` | warning | A configured temperature sensor is unavailable |
 | `grid_power_unavailable` | warning | The grid power reading is unavailable or stale |

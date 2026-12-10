@@ -168,9 +168,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             self._refresh_unsub()
             self._refresh_unsub = None
         try:
-            await self.actuator.release(
-                self.settings.normal_setpoint_w, simulation=self.settings.simulation
-            )
+            await self.actuator.release(self.settings.normal_setpoint_w)
         except Exception:
             _LOGGER.exception("Restoring the normal setpoint on unload failed")
         self._persist_runtime()
@@ -348,6 +346,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 write_failures=self.actuator.state.write_failures,
                 limits_confirmed=self.limits.confirmed,
                 simulation=settings.simulation,
+                release_failed=self.actuator.release_failed,
                 max_sensor_age_s=settings.max_sensor_age_s,
                 max_write_failures=settings.max_write_failures,
                 min_temp_c=settings.battery_min_temp_c,
@@ -410,17 +409,25 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
     async def _actuate(self, decision: Decision, safety: SafetyResult) -> None:
         settings = self.settings
         if settings.simulation:
+            # Simulation was switched on while we held the setpoint: hand it back once
+            # (retried on every update until the write succeeds). Otherwise never write.
+            try:
+                if "dess_active" in safety.codes():
+                    self.actuator.forget()
+                else:
+                    await self.actuator.release(settings.normal_setpoint_w)
+            except Exception as err:
+                self.last_error = f"actuation_failed: {err}"
+                _LOGGER.exception("Restoring the normal setpoint for simulation failed")
             self.actuator.state.desired_w = decision.setpoint_w
             return
         try:
             if decision.setpoint_w is None:
                 if decision.controller == "dess":
                     # DESS is in control: never write, just forget our own state.
-                    self.actuator.state.active = False
-                    self.actuator.state.controlling = False
-                    self.actuator.state.desired_w = None
+                    self.actuator.forget()
                 else:
-                    await self.actuator.release(settings.normal_setpoint_w, simulation=False)
+                    await self.actuator.release(settings.normal_setpoint_w)
                 return
             active = decision.action in (Action.CHARGE, Action.SELL)
             await self.actuator.apply(
@@ -557,7 +564,13 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         comm = [
             c
             for c in codes
-            if c in ("setpoint_entity_unavailable", "write_failures", "readback_mismatch")
+            if c
+            in (
+                "setpoint_entity_unavailable",
+                "write_failures",
+                "readback_mismatch",
+                "setpoint_not_restored",
+            )
         ]
         await n.edge(s, "communication_error", bool(comm), detail=", ".join(comm))
         await n.edge(
@@ -574,6 +587,8 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         codes = safety.codes()
         if "dess_active" in codes:
             wanted["dess_active"] = {}
+        if "setpoint_not_restored" in codes:
+            wanted["setpoint_not_restored"] = {"entity": self.actuator.state.entity_id or "-"}
         if not self.settings.simulation:
             for code in ("write_failures", "readback_mismatch", "setpoint_entity_unavailable"):
                 if code in codes:

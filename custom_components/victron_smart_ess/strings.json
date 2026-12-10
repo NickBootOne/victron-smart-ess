@@ -477,6 +477,10 @@
       "title": "Grid setpoint feedback differs",
       "description": "{title}: {entity} does not report the value that was written. Another controller (Node-RED, DESS, automation) may be writing too. Active control is stopped."
     },
+    "setpoint_not_restored": {
+      "title": "Normal grid setpoint not restored",
+      "description": "{title}: simulation is on, but writing the normal setpoint to {entity} failed. The last charge or sell setpoint may still be active. The integration keeps trying; check the Victron GX connection and the grid setpoint on the GX."
+    },
     "setpoint_entity_unavailable": {
       "title": "Grid setpoint entity unavailable",
       "description": "{title}: {entity} is unavailable. Active control is blocked until it is available again."

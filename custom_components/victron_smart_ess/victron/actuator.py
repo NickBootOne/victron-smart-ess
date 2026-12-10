@@ -12,7 +12,9 @@ Two methods:
 * ``permanent`` (explicit opt-in): writes ``/Settings/CGwacs/AcPowerSetPoint`` (flash).
   Writes are rate limited to protect the GX flash memory.
 
-Simulation mode never calls any service – enforced here as the last line of defence.
+Simulation mode never writes a target – enforced in ``apply`` as the last line of defence.
+The only write possible in simulation is ``release``: handing back a setpoint that this
+integration itself wrote before simulation was switched on.
 """
 
 from __future__ import annotations
@@ -157,11 +159,27 @@ class SetpointActuator:
             st.controlling = True
         return ok
 
-    async def release(self, normal_w: int, *, simulation: bool) -> None:
-        """Hand control back: write the normal setpoint once, then stop refreshing."""
+    @property
+    def release_failed(self) -> bool:
+        """Our setpoint is still in place because writing the normal one failed."""
+        return self.state.controlling and self.state.write_failures > 0
+
+    def forget(self) -> None:
+        """Another controller (DESS) took over: stop without writing."""
+        st = self.state
+        st.active = False
+        st.controlling = False
+        st.desired_w = None
+
+    async def release(self, normal_w: int) -> None:
+        """Hand control back: write the normal setpoint once, then stop refreshing.
+
+        Writes only when this integration still holds the setpoint, so it is safe in
+        simulation. After a failed write ``controlling`` stays set and the next call retries.
+        """
         st = self.state
         st.desired_w = None
-        if simulation or not st.controlling:
+        if not st.controlling:
             st.active = False
             return
         if await self._write(normal_w):

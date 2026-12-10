@@ -83,7 +83,9 @@ Rules:
 - When critical data is missing: block trading, restore the normal grid setpoint.
 - Never change DESS mode, ESS mode, BMS or inverter protections, or permanent installation
   limits automatically.
-- Simulation mode must never write to hardware – covered by tests.
+- Simulation mode must never write a charge/sell target, and an installation that starts in
+  simulation must never write at all – covered by tests. Only exception: when simulation is
+  switched on while the integration holds the setpoint, the normal setpoint is written back.
 - Victron, BMS and the electrical installation protections always take precedence; software
   safety actions cannot be guaranteed when the connection to Victron is lost.
 - Never run write tests against a real Victron installation without explicit permission.

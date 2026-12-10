@@ -46,6 +46,7 @@ class SafetyInput:
     write_failures: int = 0
     limits_confirmed: bool = False
     simulation: bool = True
+    release_failed: bool = False  # our setpoint is still active, restoring it failed
     # thresholds
     max_sensor_age_s: float = 300
     max_write_failures: int = 3
@@ -122,6 +123,9 @@ def evaluate(inp: SafetyInput) -> SafetyResult:
             add(SafetyIssue("dess_state_unknown", Severity.WARNING))
         elif state not in DESS_OFF_STATES:
             add(SafetyIssue("dess_active", Severity.BLOCK_ALL, inp.dess_state))
+
+    if inp.simulation and inp.release_failed:
+        add(SafetyIssue("setpoint_not_restored", Severity.WARNING))
 
     if not inp.simulation:
         if not inp.limits_confirmed:
