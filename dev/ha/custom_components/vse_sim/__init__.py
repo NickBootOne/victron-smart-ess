@@ -1,0 +1,119 @@
+"""Simulated Victron ESS installation and Zonneplan price sensor, for development only.
+
+Never install this on a real Home Assistant: it creates fake Victron entities. The model is
+simple on purpose: house load and solar follow the clock, the battery makes up the difference
+between that and the grid setpoint, and the RAM setpoint override is cleared by the "GX" when
+it is not refreshed within RAM_TIMEOUT_S, like a real GX does.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import math
+import random
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.discovery import async_load_platform
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
+
+DOMAIN = "vse_sim"
+PLATFORMS = (Platform.SENSOR, Platform.NUMBER, Platform.SELECT)
+TICK = dt.timedelta(seconds=5)
+RAM_TIMEOUT_S = 60
+CAPACITY_KWH = 32.0
+MAX_BATTERY_W = 15000.0
+MIN_SOC, MAX_SOC = 10.0, 100.0
+
+
+@dataclass
+class Sim:
+    """State of the simulated installation."""
+
+    soc: float = 45.0
+    setpoint_ram: float | None = None
+    setpoint_ram_at: dt.datetime | None = None
+    setpoint_permanent: float = 30.0
+    max_feed_in: float = 100.0
+    ess_mode: str = "optimized_no_battery_life"
+    dess_mode: str = "off"
+    load_w: float = 0.0
+    pv_w: float = 0.0
+    battery_w: float = 0.0
+    grid_w: float = 0.0
+    listeners: list[Callable[[], None]] = field(default_factory=list)
+
+    def target_grid_w(self) -> float:
+        return self.setpoint_ram if self.setpoint_ram is not None else self.setpoint_permanent
+
+    def tick(self, now: dt.datetime, seconds: float) -> None:
+        local = dt_util.as_local(now)
+        hour = local.hour + local.minute / 60
+        self.load_w = 450 + 250 * math.sin((hour - 7) / 24 * 2 * math.pi) + random.uniform(-80, 80)
+        self.pv_w = (
+            max(0.0, 2500 * math.sin((hour - 8.5) / 8 * math.pi)) if 8.5 < hour < 16.5 else 0.0
+        )
+        if self.setpoint_ram_at and (now - self.setpoint_ram_at).total_seconds() > RAM_TIMEOUT_S:
+            self.setpoint_ram, self.setpoint_ram_at = None, None
+        battery = self.target_grid_w() - self.load_w + self.pv_w  # + = charging
+        battery = max(-MAX_BATTERY_W, min(MAX_BATTERY_W, battery))
+        if (battery > 0 and self.soc >= MAX_SOC) or (battery < 0 and self.soc <= MIN_SOC):
+            battery = 0.0
+        self.soc = max(0.0, min(100.0, self.soc + battery * seconds / 3600 / (CAPACITY_KWH * 10)))
+        self.battery_w = battery
+        self.grid_w = self.load_w - self.pv_w + battery
+        for listener in list(self.listeners):
+            listener()
+
+
+def price_forecast(now: dt.datetime) -> list[dict[str, object]]:
+    """Zonneplan ONE style quarter-hour forecast: today, plus tomorrow after 13:00 local."""
+    local = dt_util.as_local(now)
+    days = 2 if local.hour >= 13 else 1
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    items: list[dict[str, object]] = []
+    for day in range(days):
+        day_start = start + dt.timedelta(days=day)
+        rng = random.Random(day_start.date().toordinal())
+        swing, dip = rng.uniform(0.04, 0.09), rng.uniform(0.0, 0.12)
+        for q in range(96):
+            begin = (day_start + dt.timedelta(minutes=15 * q)).astimezone(dt.UTC)
+            hour = q / 4
+            epex = 0.085 + swing * math.sin((hour - 6) / 24 * 2 * math.pi)
+            epex += 0.05 if 17 <= hour < 20 else 0
+            epex -= dip if 2 <= hour < 4.5 else 0
+            epex = round(epex + rng.uniform(-0.004, 0.004), 5)
+            excl = (epex + 0.02) * 1.21
+            incl = excl + 0.1108
+            items.append(
+                {
+                    "start_date": begin.isoformat(),
+                    "end_date": (begin + dt.timedelta(minutes=15)).isoformat(),
+                    "price_tax_included": {"amount": round(incl * 1e7)},
+                    "price_tax_excluded": {"amount": round(excl * 1e7)},
+                    "sustainability_score": {"permille": 400},
+                    "epex_price": epex,
+                    "return_price": round((excl - 0.02) / 1.21 + 0.02, 6),
+                    "bonus_active": False,
+                }
+            )
+    return items
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    sim = Sim()
+    hass.data[DOMAIN] = sim
+    sim.tick(dt_util.utcnow(), 0)
+
+    @callback
+    def _tick(now: dt.datetime) -> None:
+        sim.tick(now, TICK.total_seconds())
+
+    async_track_time_interval(hass, _tick, TICK)
+    for platform in PLATFORMS:
+        hass.async_create_task(async_load_platform(hass, platform, DOMAIN, {}, config))
+    return True
