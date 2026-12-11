@@ -4,6 +4,19 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.09
+
+### Summary
+EN: Setup suggests the right ESS mode entity, and the dashboard shows your ESS mode.
+NL: De installatie stelt de juiste ESS-modus-entiteit voor, en het dashboard toont je ESS-modus.
+
+### Changed
+- 🔎 Setup now suggests "ESS mode" instead of "ESS mode (Hub4)", and the field explains which one to choose.
+- 🧭 The overview shows your Victron ESS mode under System, in your own language.
+
+### Upgrade notes
+- If you selected "ESS mode (Hub4)", you can switch to "ESS mode" under Settings → Devices & services → Victron Smart ESS → Configure. Nothing else changes; the field is only shown.
+
 ## 2026.12.08
 
 ### Summary

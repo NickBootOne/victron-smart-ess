@@ -107,4 +107,7 @@ export interface HomeAssistant {
   language?: string;
   user?: { is_admin: boolean };
   themes?: { darkMode?: boolean };
+  states?: Record<string, { state: string } | undefined>;
+  /** Translated state text (Home Assistant 2023.9+). */
+  formatEntityState?: (stateObj: { state: string }) => string;
 }

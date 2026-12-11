@@ -232,6 +232,14 @@ export class VictronSmartEssCard extends LitElement {
     return html`<div class="metric ${cls}"><span class="label">${label}</span><span class="value">${value}</span></div>`;
   }
 
+  /** State of a mapped entity as Home Assistant shows it (translated), or null. */
+  private _entityText(d: Snapshot, role: string): string | null {
+    const row = d.entities?.find((e) => e.role === role && e.available);
+    if (!row?.state) return null;
+    const live = this.hass?.states?.[row.entity_id];
+    return (live && this.hass?.formatEntityState?.(live)) || row.state;
+  }
+
   private _renderOverview(d: Snapshot): TemplateResult {
     const r = d.readings ?? {};
     const dec = d.decision;
@@ -242,6 +250,8 @@ export class VictronSmartEssCard extends LitElement {
       ["setpoint_entity_unavailable", "write_failures", "readback_mismatch", "setpoint_not_restored", "soc_stale"].includes(i.code),
     );
     const limits = limitRows(d, this.loc, (k) => this.tr(k));
+    const essMode = this._entityText(d, "ess_mode");
+    if (essMode) limits.unshift([this.tr("label.ess_mode"), essMode]);
     const margin = d.plan?.days?.[0]?.expected_margin_eur;
     const admin = !!this.hass?.user?.is_admin;
     const safetyStatus = d.safety?.status ?? "ok";

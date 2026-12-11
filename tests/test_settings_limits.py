@@ -47,3 +47,17 @@ def test_sell_power_is_clamped_to_limits() -> None:
 def test_final_clamp_both_directions() -> None:
     assert clamp_setpoint(12000, SMALL) == 6000
     assert clamp_setpoint(-12000, SMALL) == -3000
+
+
+def test_ess_mode_prefers_user_facing_entity_over_hub4() -> None:
+    from custom_components.victron_smart_ess.victron.catalog import (
+        ROLE_BY_KEY,
+        Candidate,
+        match_score,
+    )
+
+    role = ROLE_BY_KEY["ess_mode"]
+    hub4 = Candidate("select.gx_device_ess_mode_hub4", "victron_gx", "system_ess_mode")
+    mode = Candidate("select.gx_device_ess_mode", "victron_gx", "system_ess_batterylife_state")
+    vebus = Candidate("sensor.multiplus_ess_mode", "victron_gx", "multi_ess_mode")
+    assert match_score(role, mode) > match_score(role, vebus) > match_score(role, hub4) > 0

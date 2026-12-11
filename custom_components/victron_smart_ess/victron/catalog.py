@@ -83,7 +83,9 @@ ROLES: tuple[EntityRole, ...] = (
         ("select", "sensor"),
         example="select.gx_device_ess_mode",
         feature="ess_mode_display",
-        translation_keys=("system_ess_mode",),
+        # The user-facing ESS mode, not "ESS mode (Hub4)" (system_ess_mode), which only
+        # shows phase compensation / external control.
+        translation_keys=("system_ess_batterylife_state", "multi_ess_mode"),
         id_hints=("ess_mode",),
         group="control",
     ),
@@ -246,7 +248,8 @@ def match_score(role: EntityRole, cand: Candidate) -> int:
         return 0
     score = 0
     if cand.translation_key and cand.translation_key in role.translation_keys:
-        score += 100
+        # Earlier keys are preferred when several entities match.
+        score += 100 - 10 * role.translation_keys.index(cand.translation_key)
         if role.platforms and cand.platform in role.platforms:
             score += 20
     object_id = cand.entity_id.split(".", 1)[1]

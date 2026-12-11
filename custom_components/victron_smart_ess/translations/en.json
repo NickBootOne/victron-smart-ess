@@ -58,7 +58,7 @@
           "grid_setpoint_temporary": "Recommended · WRITE · `number`, unit W. Victron hub4 `/Overrides/Setpoint`, kept in RAM (no flash wear). Victron GX integration: 'AC grid setpoint' – often disabled by default: Settings → Devices → GX device → entities → enable. Shows 'unknown' while inactive; that is normal. Cannot be used together with Dynamic ESS. Required for the temporary control method.",
           "grid_setpoint_permanent": "Optional · WRITE only with the permanent method · `number`, unit W. `/Settings/CGwacs/AcPowerSetPoint` – the normal ESS grid setpoint, stored in flash. Example: `number.gx_device_ac_power_setpoint` (Victron GX: 'Grid setpoint'). With the temporary method it is only shown for reference.",
           "dess_mode": "Strongly recommended · read · `select`. Example: `select.gx_device_dess_mode`. Used to detect Victron Dynamic ESS; when DESS is active this integration never writes setpoints. Without it the conflict check is disabled.",
-          "ess_mode": "Optional · read · `select`. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
+          "ess_mode": "Optional · read · `select`. Choose 'ESS mode' (e.g. 'Optimized (without BatteryLife)'), not 'ESS mode (Hub4)', which only shows phase compensation. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
           "max_feed_in": "Optional · read · `number`/`sensor`, unit W. Victron GX: 'ESS maximum feed-in'. Displayed as active limit; never written.",
           "max_discharge": "Optional · read · `number`/`sensor`, unit W. Victron GX: 'Maximum discharge power'. Displayed as active limit; never written."
         }
@@ -187,7 +187,7 @@
           "grid_setpoint_temporary": "Recommended · WRITE · `number`, unit W. Victron hub4 `/Overrides/Setpoint`, kept in RAM (no flash wear). Victron GX integration: 'AC grid setpoint' – often disabled by default: Settings → Devices → GX device → entities → enable. Shows 'unknown' while inactive; that is normal. Cannot be used together with Dynamic ESS. Required for the temporary control method.",
           "grid_setpoint_permanent": "Optional · WRITE only with the permanent method · `number`, unit W. `/Settings/CGwacs/AcPowerSetPoint` – the normal ESS grid setpoint, stored in flash. Example: `number.gx_device_ac_power_setpoint` (Victron GX: 'Grid setpoint'). With the temporary method it is only shown for reference.",
           "dess_mode": "Strongly recommended · read · `select`. Example: `select.gx_device_dess_mode`. Used to detect Victron Dynamic ESS; when DESS is active this integration never writes setpoints. Without it the conflict check is disabled.",
-          "ess_mode": "Optional · read · `select`. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
+          "ess_mode": "Optional · read · `select`. Choose 'ESS mode' (e.g. 'Optimized (without BatteryLife)'), not 'ESS mode (Hub4)', which only shows phase compensation. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
           "max_feed_in": "Optional · read · `number`/`sensor`, unit W. Victron GX: 'ESS maximum feed-in'. Displayed as active limit; never written.",
           "max_discharge": "Optional · read · `number`/`sensor`, unit W. Victron GX: 'Maximum discharge power'. Displayed as active limit; never written."
         }

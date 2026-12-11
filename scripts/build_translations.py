@@ -40,8 +40,8 @@ ROLE_TEXT = {
     "ess_mode": (
         "ESS mode",
         "ESS-modus",
-        "Optional · read · `select`. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
-        "Optioneel · lezen · `select`. Voorbeeld: `select.gx_device_ess_mode`. Getoond op het dashboard; wordt nooit automatisch gewijzigd.",
+        "Optional · read · `select`. Choose 'ESS mode' (e.g. 'Optimized (without BatteryLife)'), not 'ESS mode (Hub4)', which only shows phase compensation. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
+        "Optioneel · lezen · `select`. Kies 'ESS mode' (bijv. 'Optimized (without BatteryLife)'), niet 'ESS mode (Hub4)', die alleen fasecompensatie toont. Voorbeeld: `select.gx_device_ess_mode`. Getoond op het dashboard; wordt nooit automatisch gewijzigd.",
     ),
     "max_feed_in": (
         "ESS maximum feed-in",
