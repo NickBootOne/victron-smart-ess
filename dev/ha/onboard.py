@@ -98,20 +98,22 @@ def login(creds: dict[str, str]) -> str:
 
 
 def onboard(steps: dict[str, bool]) -> str:
+    """Finish whatever onboarding is left; steps is {} once onboarding is complete."""
     if not steps or steps.get("user"):
-        return login(json.loads(CREDENTIALS.read_text()))
-    creds = {"username": "test", "password": secrets.token_urlsafe(18)}
-    CREDENTIALS.parent.mkdir(parents=True, exist_ok=True)
-    CREDENTIALS.write_text(json.dumps(creds))
-    CREDENTIALS.chmod(0o600)
-    user = {"client_id": CLIENT_ID, "name": "Test", "language": "nl", **creds}
-    token = token_from_code(call("POST", "/api/onboarding/users", user)["auth_code"])
+        token = login(json.loads(CREDENTIALS.read_text()))
+    else:
+        creds = {"username": "test", "password": secrets.token_urlsafe(18)}
+        CREDENTIALS.parent.mkdir(parents=True, exist_ok=True)
+        CREDENTIALS.write_text(json.dumps(creds))
+        CREDENTIALS.chmod(0o600)
+        user = {"client_id": CLIENT_ID, "name": "Test", "language": "nl", **creds}
+        token = token_from_code(call("POST", "/api/onboarding/users", user)["auth_code"])
     for step, body in (
         ("core_config", {}),
         ("analytics", {}),
         ("integration", {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID}),
     ):
-        if not steps.get(step):
+        if steps and not steps.get(step):
             call("POST", f"/api/onboarding/{step}", body, token)
     return token
 
