@@ -112,14 +112,35 @@ Rules:
 - The configuration schema version (`CONFIG_VERSION` / settings `STORAGE_VERSION`) is
   separate from the software version.
 
+## Change workflow (pull requests)
+
+Every change goes through a pull request, so CI and the Codex review run before anything
+reaches `main`. Never push directly to `main`.
+
+1. Create a branch from an up-to-date `main`: `<type>/<short-topic>`, for example
+   `fix/netting-midnight` or `feat/solar-forecast` (types: `feat`, `fix`, `docs`, `chore`).
+2. Run all quality checks (below) and commit. If the change is released, the version bump,
+   `CHANGELOG.md` section and built card bundle are part of the same pull request.
+3. Open the pull request in English: what changes for users, the safety impact, and which
+   tests were run. Link the issue (`Fixes #5`).
+4. Wait for CI and the Codex review. Fix real problems in new commits on the branch; answer
+   comments that are not a problem with the reason. Never merge with failing CI.
+5. Squash merge, delete the branch, then release from `main` (see below).
+
+- A review that has not appeared is not an approval: if none arrives, ask the owner whether
+  to merge without it. Urgent safety fixes follow the same path; tell the owner when a
+  review is still pending.
+- Dependabot pull requests: check that pinned SHAs belong to the named releases and that
+  CI passes before merging.
+
 ## Release process
 
 1. `python scripts/version.py next` -> e.g. `2026.12.02`.
 2. `python scripts/version.py set 2026.12.02` (updates all files).
 3. Add a `## 2026.12.02` section to `CHANGELOG.md` using the fixed structure below.
 4. `cd frontend && npm ci && npm run build` (bundle is committed).
-5. Run all quality checks (below). Commit, push.
-6. Run the **Release** workflow (workflow_dispatch) with the version (pre-release off by
+5. Run all quality checks (below), then open, review and merge a pull request (see above).
+6. From the merged `main`, run the **Release** workflow (workflow_dispatch) with the version (pre-release off by
    default), or `gh release create --latest` with the ZIP from `scripts/package.py`.
 
 ## HACS distribution
@@ -168,7 +189,7 @@ NL: Eén zin voor eindgebruikers.
   added automatically. Mention breaking changes or needed actions under *Upgrade notes*.
 - Preview: `python scripts/release_notes.py 2026.12.02 [--prerelease]`.
 
-## Quality checks (must pass before every commit to main)
+## Quality checks (must pass before every pull request)
 
 ```powershell
 .venv\Scripts\python -m ruff check .
