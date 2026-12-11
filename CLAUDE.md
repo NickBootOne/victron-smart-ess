@@ -204,6 +204,9 @@ CI (`.github/workflows/ci.yml`) runs the same plus hassfest. HACS validation run
 the repository is public (the HACS action refuses private repositories).
 
 - Every change needs tests. Never claim tests passed that were not actually run.
+- The Home Assistant tests are skipped on Windows; run the full suite in WSL before a
+  pull request, and check UI changes in the test Home Assistant with the simulated Victron
+  installation. See `dev/README.md`.
 - Local dev environment: Python 3.14 venv in `.venv` (Home Assistant needs >= 3.14.2).
 
 ## Repository security

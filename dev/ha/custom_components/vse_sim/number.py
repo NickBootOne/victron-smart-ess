@@ -1,0 +1,72 @@
+"""Simulated writable Victron numbers: grid setpoints and the feed-in limit."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
+
+from . import DOMAIN, Sim
+from .entity import SimEntity
+
+
+async def async_setup_platform(
+    hass: HomeAssistant, config: Any, add: AddEntitiesCallback, discovery_info: Any = None
+) -> None:
+    sim: Sim = hass.data[DOMAIN]
+    add([SetpointRam(sim), SetpointPermanent(sim), MaxFeedIn(sim)])
+
+
+class SimNumber(SimEntity, NumberEntity):
+    _attr_native_unit_of_measurement = "W"
+    _attr_device_class = NumberDeviceClass.POWER
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = -30000
+    _attr_native_max_value = 30000
+    _attr_native_step = 1
+
+
+class SetpointRam(SimNumber):
+    """Like /Overrides/Setpoint: unknown when the GX cleared it."""
+
+    def __init__(self, sim: Sim) -> None:
+        super().__init__(sim, "number", "grid_setpoint_ram", "Grid setpoint (RAM override)")
+
+    @property
+    def native_value(self) -> float | None:
+        return self.sim.setpoint_ram
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.sim.setpoint_ram, self.sim.setpoint_ram_at = value, dt_util.utcnow()
+        self.async_write_ha_state()
+
+
+class SetpointPermanent(SimNumber):
+    def __init__(self, sim: Sim) -> None:
+        super().__init__(sim, "number", "grid_setpoint", "Grid setpoint (permanent)")
+
+    @property
+    def native_value(self) -> float:
+        return self.sim.setpoint_permanent
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.sim.setpoint_permanent = value
+        self.async_write_ha_state()
+
+
+class MaxFeedIn(SimNumber):
+    _attr_native_min_value = -1
+
+    def __init__(self, sim: Sim) -> None:
+        super().__init__(sim, "number", "max_feed_in", "Maximum feed-in")
+
+    @property
+    def native_value(self) -> float:
+        return self.sim.max_feed_in
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.sim.max_feed_in = value
+        self.async_write_ha_state()

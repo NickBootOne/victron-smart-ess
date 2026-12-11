@@ -1,0 +1,23 @@
+title: Victron Smart ESS
+views:
+  - title: Kaart
+    path: card
+    type: panel
+    cards:
+      - type: custom:victron-smart-ess-card
+  - title: Simulator
+    path: sim
+    cards:
+      - type: entities
+        title: Simulated GX (development only)
+        entities:
+          - sensor.gx_sim_battery_soc
+          - sensor.gx_sim_battery_power
+          - sensor.gx_sim_grid_power
+          - sensor.gx_sim_pv_power
+          - number.gx_sim_grid_setpoint_ram
+          - number.gx_sim_grid_setpoint
+          - number.gx_sim_max_feed_in
+          - select.gx_sim_ess_mode
+          - select.gx_sim_dess_mode
+          - sensor.sim_zonneplan_current_quarter_hourly_electricity_tariff

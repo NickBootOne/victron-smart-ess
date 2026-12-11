@@ -1,0 +1,32 @@
+# Test Home Assistant for Victron Smart ESS development. Never point this at real hardware.
+homeassistant:
+  name: Victron Smart ESS test
+  time_zone: Europe/Amsterdam
+  country: NL
+  language: nl
+  unit_system: metric
+  currency: EUR
+  latitude: 52.09
+  longitude: 5.12
+  elevation: 5
+
+frontend:
+config:
+history:
+recorder:
+  purge_keep_days: 3
+logger:
+  default: warning
+  logs:
+    custom_components.victron_smart_ess: debug
+
+vse_sim:
+
+lovelace:
+  dashboards:
+    victron-smart-ess:
+      mode: yaml
+      filename: vse-dashboard.yaml
+      title: Victron Smart ESS
+      icon: mdi:home-battery
+      show_in_sidebar: true
