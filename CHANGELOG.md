@@ -4,6 +4,20 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.10
+
+### Summary
+EN: The price chart now uses all the space it has, and picking a quarter is easy on a phone.
+NL: De prijsgrafiek gebruikt nu alle beschikbare ruimte, en een kwartier kiezen gaat makkelijk op een telefoon.
+
+### Highlights
+- 📈 The price chart fills the card's full width and gets taller when there is room, for example as a single card on a dashboard.
+- 👆 Tap anywhere above a quarter, or slide your finger across the chart, to pick it; you no longer have to hit a narrow bar.
+- ⏩ Step to the previous or next quarter with the arrow buttons next to the selected time.
+
+### Fixed
+- The chart stayed at a fixed small width, no matter how wide the card was.
+
 ## 2026.12.09
 
 ### Summary

@@ -404,7 +404,7 @@ export class VictronSmartEssCard extends LitElement {
             <span><i class="sw exec"></i>${this.tr("label.executed")}</span>
           </div>`
         : html`<div class="muted pad">${this.tr("tomorrow_unavailable")}</div>`}
-      ${selected ? this._renderSlotDetail(d, selected) : nothing}
+      ${selected ? this._renderSlotDetail(d, selected, slots) : nothing}
       ${summary
         ? html`<section>
             <h3>${this.tr("section.day_prices")}</h3>
@@ -428,14 +428,21 @@ export class VictronSmartEssCard extends LitElement {
     `;
   }
 
-  private _renderSlotDetail(d: Snapshot, s: PlanSlot): TemplateResult {
+  private _renderSlotDetail(d: Snapshot, s: PlanSlot, slots: PlanSlot[]): TemplateResult {
     const lang = this.uiLang;
     const key = slotKey(s.start);
     const executed = d.executed?.[key];
+    const index = slots.findIndex((x) => slotKey(x.start) === key);
+    const stepTo = (delta: number): void => {
+      const next = slots[index + delta];
+      if (next) this._selected = slotKey(next.start);
+    };
     return html`
       <div class="detail">
         <div class="detail-head">
+          <button class="step" aria-label=${this.tr("label.prev_quarter")} ?disabled=${index <= 0} @click=${() => stepTo(-1)}>‹</button>
           <b>${fmtTime(s.start, this.loc)}–${fmtTime(s.end, this.loc)}</b>
+          <button class="step" aria-label=${this.tr("label.next_quarter")} ?disabled=${index < 0 || index >= slots.length - 1} @click=${() => stepTo(1)}>›</button>
           <span class="pill ${s.action}">${this.tr(`label.planned`)}: ${this.tr(`action.${s.action}`)}</span>
           ${executed ? html`<span class="pill ${executed}">${this.tr("label.executed")}: ${this.tr(`action.${executed}`)}</span>` : nothing}
         </div>
@@ -690,6 +697,7 @@ export class VictronSmartEssCard extends LitElement {
 
   static override styles = css`
     :host {
+      display: block;
       --vse-charge: var(--success-color, #2e7d32);
       --vse-sell: var(--warning-color, #ef6c00);
       --vse-sell-line: var(--error-color, #c62828);
@@ -771,7 +779,8 @@ export class VictronSmartEssCard extends LitElement {
     .note { font-size: 0.85em; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--vse-blocked) 16%, transparent); }
     .note.info { background: var(--secondary-background-color); color: var(--secondary-text-color); }
     .chart-wrap { width: 100%; overflow: hidden; }
-    .chart { display: block; max-width: 100%; }
+    .chart { display: block; max-width: 100%; touch-action: pan-y; user-select: none; }
+    .detail-head .step { min-width: 40px; min-height: 36px; font-size: 20px; line-height: 1; padding: 0 8px; }
     .chart .grid { stroke: var(--divider-color); stroke-width: 0.5; }
     .chart .grid.zero { stroke: var(--secondary-text-color); stroke-width: 1; }
     .chart .tick { font-size: 9px; fill: var(--secondary-text-color); }
