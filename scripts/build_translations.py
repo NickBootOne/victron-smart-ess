@@ -73,6 +73,18 @@ ROLE_TEXT = {
         "Optional · read · `sensor`, W or kW. Example: `sensor.kwh_meter_pv_huawei_vermogen`. Shown on the dashboard.",
         "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_pv_huawei_vermogen`. Getoond op het dashboard.",
     ),
+    "solar_forecast_today": (
+        "Expected solar energy today",
+        "Verwachte zonne-energie vandaag",
+        "Optional · read · `sensor`, kWh/Wh/MWh. Daily solar forecast, e.g. Forecast.Solar 'Estimated energy production - today' (`sensor.energy_production_today`) or Solcast 'Forecast today'. Used by solar-aware charging: on a sunny day grid charging stops earlier so the sun can fill the battery.",
+        "Optioneel · lezen · `sensor`, kWh/Wh/MWh. Zonneverwachting voor de dag, bijv. Forecast.Solar 'Estimated energy production - today' (`sensor.energy_production_today`) of Solcast 'Forecast today'. Gebruikt door laden op zonneverwachting: op een zonnige dag stopt laden uit het net eerder, zodat de zon de accu kan vullen.",
+    ),
+    "solar_forecast_tomorrow": (
+        "Expected solar energy tomorrow",
+        "Verwachte zonne-energie morgen",
+        "Optional · read · `sensor`, kWh/Wh/MWh. Same as above for tomorrow, e.g. `sensor.energy_production_tomorrow`. Without it tomorrow is planned on price only.",
+        "Optioneel · lezen · `sensor`, kWh/Wh/MWh. Hetzelfde voor morgen, bijv. `sensor.energy_production_tomorrow`. Zonder deze entiteit wordt morgen alleen op prijs gepland.",
+    ),
     "ev_charger_power": (
         "EV charger power",
         "Laadpaalvermogen",
@@ -195,6 +207,7 @@ ENTITY_NAMES: dict[str, dict[str, tuple]] = {
         "auto_sell": ("Automatic selling", "Automatisch verkopen", None),
         "auto_charge": ("Automatic charging", "Automatisch laden", None),
         "simulation": ("Simulation mode", "Simulatiemodus", None),
+        "solar_charging": ("Solar-aware charging", "Laden op zonneverwachting", None),
     },
     "select": {
         "control_mode": ("Control mode", "Bedrijfsmodus", "control_mode"),
@@ -545,6 +558,8 @@ MEASUREMENT_FIELDS = [
     "battery_power",
     "grid_power",
     "pv_power",
+    "solar_forecast_today",
+    "solar_forecast_tomorrow",
     "ev_charger_power",
     "grid_import_energy",
     "grid_export_energy",

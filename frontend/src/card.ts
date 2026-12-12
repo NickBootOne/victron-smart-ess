@@ -363,6 +363,14 @@ export class VictronSmartEssCard extends LitElement {
       .replace("{limit}", fmtPrice(day.no_charge_limit, this.loc));
   }
 
+  /** Solar-aware charge target of a day; the target and the reason come from the engine. */
+  private _solarNote(day: DaySummary | null | undefined): string | null {
+    if (!day?.charge_target_reason || day.charge_target_soc == null) return null;
+    return this.tr(`solar.${day.charge_target_reason}`)
+      .replace("{kwh}", fmtNumber(day.expected_solar_kwh, 1, "kWh", this.loc))
+      .replace("{soc}", fmtNumber(day.charge_target_soc, 0, "%", this.loc));
+  }
+
   private _renderPlanning(d: Snapshot): TemplateResult {
     const lang = this.uiLang;
     const plan = d.plan;
@@ -373,6 +381,7 @@ export class VictronSmartEssCard extends LitElement {
     const selected = plan.slots.find((s) => slotKey(s.start) === this._selected) ?? null;
     const sellNote = this._sellNote(d);
     const noCharge = this._noChargeNote(summary);
+    const solarNote = this._solarNote(summary);
     return html`
       <div class="segmented">
         ${(["today", "tomorrow", "both"] as const).map(
@@ -380,6 +389,7 @@ export class VictronSmartEssCard extends LitElement {
         )}
       </div>
       ${!plan.tomorrow_available ? html`<div class="note">${this.tr("tomorrow_unavailable")}</div>` : nothing}
+      ${solarNote ? html`<div class="note info">${solarNote}</div>` : nothing}
       ${noCharge ? html`<div class="note">${noCharge}</div>` : nothing}
       ${sellNote ? html`<div class="note info">${sellNote}</div>` : nothing}
       ${slots.length
@@ -421,10 +431,14 @@ export class VictronSmartEssCard extends LitElement {
               ${this._metric(this.tr("label.charge_time"), fmtQuarters(summary.charge_quarters, this.loc), "charge")}
               ${this._metric(this.tr("label.sell_time"), fmtQuarters(summary.sell_quarters, this.loc), "sell")}
               ${this._metric(this.tr("label.margin_plan"), fmtEuro(summary.expected_margin_eur, this.loc))}
+              ${summary.charge_target_soc != null
+                ? html`${this._metric(this.tr("label.expected_solar"), fmtNumber(summary.expected_solar_kwh, 1, "kWh", this.loc))}
+                  ${this._metric(this.tr("label.charge_target"), fmtNumber(summary.charge_target_soc, 0, "%", this.loc))}`
+                : nothing}
             </div>
           </section>`
         : nothing}
-      ${plan.notes.filter((n) => n !== "tomorrow_prices_unavailable").map((n) => html`<div class="note">${code(lang, n)}</div>`)}
+      ${plan.notes.filter((n) => n !== "tomorrow_prices_unavailable" && !(solarNote && n === "solar_forecast_unavailable")).map((n) => html`<div class="note">${code(lang, n)}</div>`)}
     `;
   }
 
@@ -451,6 +465,7 @@ export class VictronSmartEssCard extends LitElement {
           ${this._metric(this.tr("label.sell"), fmtPrice(s.sell, this.loc))}
           ${this._metric(this.tr("label.power"), fmtPower(s.power_w, this.loc))}
           ${this._metric(this.tr("label.margin_kwh"), s.margin === null ? "–" : fmtPrice(s.margin, this.loc))}
+          ${s.action === "charge" && s.charge_limit_soc != null ? this._metric(this.tr("label.stops_at"), fmtNumber(s.charge_limit_soc, 0, "%", this.loc)) : nothing}
         </div>
         ${s.reasons.length ? html`<div><span class="muted">${this.tr("label.why")}:</span> ${s.reasons.map((r) => code(lang, r)).join(", ")}</div>` : nothing}
         ${s.rejected.length ? html`<div class="warn"><span class="muted">${this.tr("label.blocked_by")}:</span> ${s.rejected.map((r) => code(lang, r)).join(", ")}</div>` : nothing}

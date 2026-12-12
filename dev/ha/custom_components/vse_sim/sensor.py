@@ -42,6 +42,7 @@ async def async_setup_platform(
     sim: Sim = hass.data[DOMAIN]
     entities: list[SensorEntity] = [Measurement(sim, m) for m in MEASUREMENTS]
     entities.append(PriceSensor(sim))
+    entities += [SolarForecast(sim, "today"), SolarForecast(sim, "tomorrow")]
     add(entities)
 
 
@@ -58,6 +59,21 @@ class Measurement(SimEntity, SensorEntity):
     @property
     def native_value(self) -> float:
         return self._value(self.sim)
+
+
+class SolarForecast(SimEntity, SensorEntity):
+    """Daily solar forecast in kWh, like Forecast.Solar's energy production sensors."""
+
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_device_class = SensorDeviceClass.ENERGY
+
+    def __init__(self, sim: Sim, day: str) -> None:
+        super().__init__(sim, "sensor", f"energy_production_{day}", f"Solar forecast {day}")
+        self._day = day
+
+    @property
+    def native_value(self) -> float:
+        return getattr(self.sim, f"solar_{self._day}_kwh")
 
 
 class PriceSensor(SimEntity, SensorEntity):

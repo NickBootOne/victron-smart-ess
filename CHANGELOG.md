@@ -4,6 +4,30 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.11
+
+### Summary
+EN: Optional solar-aware charging: more grid charging on dark days, room for the sun on sunny days.
+NL: Optioneel laden op zonneverwachting: meer laden uit het net op donkere dagen, ruimte voor de zon op zonnige dagen.
+
+### Highlights
+- ☀️ With a daily solar forecast (for example Forecast.Solar or Solcast), the integration sets a grid charge target per day.
+- 🌥️ On a dark day it charges up to your maximum SoC in the cheapest quarters, as long as that is not more expensive than buying later. No more picking extra winter quarters by hand.
+- 🌞 On a sunny day charging from the grid stops earlier, so the sun can fill the rest of the battery.
+- 📋 The Planning tab shows the expected sun, the charge target and why.
+
+### Added
+- Two optional fields in the setup and Configure steps: expected solar energy today and tomorrow.
+- A "Solar-aware charging" switch and three settings on the card: on/off, daytime use covered by solar, and the lowest charge target on sunny days.
+
+### Safety
+- Off by default: nothing changes until you switch it on.
+- A missing, invalid or outdated forecast is never treated as "no sun" or "lots of sun": the plan then uses prices only, as before, and the card says so.
+- Manual charge quarters, very cheap prices and profitable trades still charge up to the maximum SoC. All other SoC limits and installation limits keep precedence.
+
+### Upgrade notes
+- To use it: Settings → Devices & services → Victron Smart ESS → Configure, select your solar forecast sensors in the measurements step, then switch on "Solar-aware charging".
+
 ## 2026.12.10
 
 ### Summary

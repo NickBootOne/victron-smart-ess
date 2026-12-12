@@ -34,6 +34,7 @@ class EntityRole:
 
 POWER_UNITS = ("W", "kW")
 PCT = ("%",)
+ENERGY_UNITS = ("kWh", "Wh", "MWh")
 
 ROLES: tuple[EntityRole, ...] = (
     EntityRole(
@@ -140,6 +141,31 @@ ROLES: tuple[EntityRole, ...] = (
         translation_keys=("system_dc_pv_power", "inverter_pv_power_total"),
         id_hints=("pv_power",),
         platforms=(),
+    ),
+    EntityRole(
+        "solar_forecast_today",
+        ("sensor",),
+        ENERGY_UNITS,
+        ("energy",),
+        example="sensor.energy_production_today",
+        feature="solar_charging",
+        # Forecast.Solar and Solcast (hints only; the user confirms).
+        translation_keys=("energy_production_today", "total_kwh_forecast_today"),
+        id_hints=("energy_production_today", "forecast_today"),
+        platforms=("forecast_solar", "solcast_solar"),
+        group="solar",
+    ),
+    EntityRole(
+        "solar_forecast_tomorrow",
+        ("sensor",),
+        ENERGY_UNITS,
+        ("energy",),
+        example="sensor.energy_production_tomorrow",
+        feature="solar_charging",
+        translation_keys=("energy_production_tomorrow", "total_kwh_forecast_tomorrow"),
+        id_hints=("energy_production_tomorrow", "forecast_tomorrow"),
+        platforms=("forecast_solar", "solcast_solar"),
+        group="solar",
     ),
     EntityRole(
         "battery_soc_individual",

@@ -102,6 +102,10 @@ class Settings:
     max_charge_soc: float = 95.0
     min_sell_soc: float = 60.0
     restart_sell_soc: float = 65.0
+    # Solar-aware grid charging (off by default: existing installations keep their behaviour)
+    solar_charging: bool = False
+    solar_daytime_use_kwh: float = 6.0  # household use while the sun shines
+    solar_min_charge_soc: float = 30.0  # lowest grid charge target on a sunny day
     # Power (grid setpoints in W, positive = import)
     normal_setpoint_w: int = -30
     charge_power_w: int = 8000
@@ -221,6 +225,8 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "max_charge_soc": (0, 100),
     "min_sell_soc": (0, 100),
     "restart_sell_soc": (0, 100),
+    "solar_daytime_use_kwh": (0, 200),
+    "solar_min_charge_soc": (0, 100),
     "normal_setpoint_w": (-10000, 10000),
     "charge_power_w": (0, 100000),
     "sell_power_w": (0, 100000),
@@ -248,6 +254,8 @@ def validate_settings(settings: Settings, limits: InstallationLimits | None = No
         errors.append("min_sell_soc_above_max")
     if settings.restart_sell_soc < settings.min_sell_soc:
         errors.append("restart_sell_below_min")
+    if settings.solar_min_charge_soc > settings.max_charge_soc:
+        errors.append("solar_min_above_max")
     if settings.battery_min_temp_c >= settings.battery_max_temp_c:
         errors.append("temp_range_invalid")
     for tier in settings.charge_power_tiers:

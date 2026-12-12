@@ -11,7 +11,7 @@
 
 *Intelligent energy management for Home Assistant.* Charge and discharge a **Victron ESS** battery
 based on dynamic energy prices, entirely from the Home Assistant UI: no YAML, template sensors,
-scripts or extra cards. Current version: **2026.12.10**.
+scripts or extra cards. Current version: **2026.12.11**.
 
 > [!IMPORTANT]
 > Every new installation starts in **simulation mode**. The plan and decisions are calculated and
@@ -43,6 +43,9 @@ Assistant logo.
   cheap-price rule and higher charge power at negative prices.
 - **Strategies**: balanced, maximum self-consumption, maximum trading, cheap charge only and manual;
   blocked time windows and per-quarter overrides.
+- **Solar-aware charging** (optional): with a daily solar forecast (for example Forecast.Solar or
+  Solcast) the battery is charged fuller from the grid on dark days and leaves room for the sun on
+  sunny days. See [docs/trading-strategy.md](docs/trading-strategy.md#solar-aware-charging).
 - **Control modes**: auto, normal ESS, force charge, force sell (time-limited) and off. Automatic
   charging and automatic selling can be switched off separately.
 - **Every decision is explained**: the card and entities show why a quarter was chosen or rejected.

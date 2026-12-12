@@ -19,6 +19,7 @@ SWITCHES = {
     "auto_sell": "auto_sell",
     "auto_charge": "auto_charge",
     "simulation": "simulation",
+    "solar_charging": "solar_charging",
 }
 
 

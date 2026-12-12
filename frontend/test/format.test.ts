@@ -73,6 +73,22 @@ describe("translations", () => {
     expect(Object.keys(STRINGS.nl).sort()).toEqual(Object.keys(STRINGS.en).sort());
     expect(Object.keys(CODES.nl).sort()).toEqual(Object.keys(CODES.en).sort());
   });
+
+  it("every solar charge target reason from the engine has a text", () => {
+    for (const reason of ["little_sun", "sun_expected", "solar_unknown"]) {
+      for (const lang of ["en", "nl"] as const) {
+        expect(STRINGS[lang][`solar.${reason}`]).toContain("{soc}");
+      }
+    }
+    for (const c of ["charge_target_fill", "charge_target_reached", "solar_forecast_unavailable"]) {
+      expect(CODES.nl[c]).toBeTruthy();
+    }
+  });
+
+  it("solar settings are in the settings form", () => {
+    const keys = SETTINGS.map((s) => s.key);
+    expect(keys).toEqual(expect.arrayContaining(["solar_charging", "solar_daytime_use_kwh", "solar_min_charge_soc"]));
+  });
 });
 
 describe("settings payloads", () => {

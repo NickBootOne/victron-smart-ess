@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -49,6 +49,7 @@ from .engine.settings import ControlMode, InstallationLimits, Settings
 from .engine.tariff import apply_tariff
 from .notifications import Notifier
 from .providers import merge_sell_prices, parse_prices
+from .providers.solar import parse_solar_kwh
 from .safety.checks import Reading, SafetyInput, SafetyResult, Severity, evaluate
 from .storage.history import HistoryTracker, Sample
 from .storage.settings import SettingsManager
@@ -288,6 +289,25 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 raw = merge_sell_prices(raw, sell_result.prices)
         return raw, info
 
+    def _read_solar(self, now: datetime, today: date) -> dict[date, float | None]:
+        """Expected solar kWh per local date; None when configured but unknown/stale."""
+        result: dict[date, float | None] = {}
+        for role, day in (
+            ("solar_forecast_today", today),
+            ("solar_forecast_tomorrow", today + timedelta(days=1)),
+        ):
+            if not self.entities.get(role):
+                continue
+            state = self._state(role)
+            result[day] = (
+                None
+                if state is None
+                else parse_solar_kwh(
+                    state.state, state.attributes.get("unit_of_measurement"), self._age(state, now)
+                )
+            )
+        return result
+
     # --------------------------------------------------------------- update
     async def _async_update_data(self) -> Snapshot:
         now = dt_util.utcnow()
@@ -319,6 +339,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                     tz=tz,
                     overrides=self.settings_manager.overrides,
                     soc=soc.value,
+                    solar_kwh=self._read_solar(now, now.astimezone(tz).date()),
                 )
             )
         except Exception as err:

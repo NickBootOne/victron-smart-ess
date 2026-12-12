@@ -70,6 +70,8 @@
           "battery_power": "Battery power",
           "grid_power": "Grid power (net import/export)",
           "pv_power": "Solar production",
+          "solar_forecast_today": "Expected solar energy today",
+          "solar_forecast_tomorrow": "Expected solar energy tomorrow",
           "ev_charger_power": "EV charger power",
           "grid_import_energy": "Grid import meter (total)",
           "grid_export_energy": "Grid export meter (total)",
@@ -83,6 +85,8 @@
           "battery_power": "Optional · read · `sensor`, W or kW, positive = charging. Example: `sensor.gx_device_dc_battery_power`. Needed for battery throughput in the history; shows the real battery power next to the setpoint.",
           "grid_power": "Optional · read · `sensor`, W or kW, positive = import. Example: `sensor.3_fase_meter_meterkast_power`. Monitoring and future dynamic grid limiting.",
           "pv_power": "Optional · read · `sensor`, W or kW. Example: `sensor.kwh_meter_pv_huawei_vermogen`. Shown on the dashboard.",
+          "solar_forecast_today": "Optional · read · `sensor`, kWh/Wh/MWh. Daily solar forecast, e.g. Forecast.Solar 'Estimated energy production - today' (`sensor.energy_production_today`) or Solcast 'Forecast today'. Used by solar-aware charging: on a sunny day grid charging stops earlier so the sun can fill the battery.",
+          "solar_forecast_tomorrow": "Optional · read · `sensor`, kWh/Wh/MWh. Same as above for tomorrow, e.g. `sensor.energy_production_tomorrow`. Without it tomorrow is planned on price only.",
           "ev_charger_power": "Optional · read · `sensor`, W or kW. Example: `sensor.kwh_meter_laadpaal_vermogen`. Shown on the dashboard; prepared for grid capacity management.",
           "grid_import_energy": "Optional · read · `sensor`, kWh (total increasing). Without it there is no import energy/cost history.",
           "grid_export_energy": "Optional · read · `sensor`, kWh (total increasing). Without it there is no feed-in/revenue history.",
@@ -199,6 +203,8 @@
           "battery_power": "Battery power",
           "grid_power": "Grid power (net import/export)",
           "pv_power": "Solar production",
+          "solar_forecast_today": "Expected solar energy today",
+          "solar_forecast_tomorrow": "Expected solar energy tomorrow",
           "ev_charger_power": "EV charger power",
           "grid_import_energy": "Grid import meter (total)",
           "grid_export_energy": "Grid export meter (total)",
@@ -212,6 +218,8 @@
           "battery_power": "Optional · read · `sensor`, W or kW, positive = charging. Example: `sensor.gx_device_dc_battery_power`. Needed for battery throughput in the history; shows the real battery power next to the setpoint.",
           "grid_power": "Optional · read · `sensor`, W or kW, positive = import. Example: `sensor.3_fase_meter_meterkast_power`. Monitoring and future dynamic grid limiting.",
           "pv_power": "Optional · read · `sensor`, W or kW. Example: `sensor.kwh_meter_pv_huawei_vermogen`. Shown on the dashboard.",
+          "solar_forecast_today": "Optional · read · `sensor`, kWh/Wh/MWh. Daily solar forecast, e.g. Forecast.Solar 'Estimated energy production - today' (`sensor.energy_production_today`) or Solcast 'Forecast today'. Used by solar-aware charging: on a sunny day grid charging stops earlier so the sun can fill the battery.",
+          "solar_forecast_tomorrow": "Optional · read · `sensor`, kWh/Wh/MWh. Same as above for tomorrow, e.g. `sensor.energy_production_tomorrow`. Without it tomorrow is planned on price only.",
           "ev_charger_power": "Optional · read · `sensor`, W or kW. Example: `sensor.kwh_meter_laadpaal_vermogen`. Shown on the dashboard; prepared for grid capacity management.",
           "grid_import_energy": "Optional · read · `sensor`, kWh (total increasing). Without it there is no import energy/cost history.",
           "grid_export_energy": "Optional · read · `sensor`, kWh (total increasing). Without it there is no feed-in/revenue history.",
@@ -380,6 +388,9 @@
       },
       "simulation": {
         "name": "Simulation mode"
+      },
+      "solar_charging": {
+        "name": "Solar-aware charging"
       }
     },
     "select": {

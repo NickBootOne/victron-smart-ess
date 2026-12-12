@@ -148,7 +148,15 @@ def decide(inp: DecisionInput) -> Decision:
     if planned is Action.CHARGE:
         if not settings.auto_charge and slot.override != "charge":
             return _idle(inp, "auto_charge_disabled", "victron_ess", planned_action=planned)
-        ok, why = may_charge(inp, settings.max_charge_soc, settings.restart_charge_soc)
+        stop, restart = settings.max_charge_soc, settings.restart_charge_soc
+        lowered = slot.charge_limit_soc is not None and slot.override != "charge"
+        if lowered and slot.charge_limit_soc is not None:
+            # Solar-aware daily target: same hysteresis gap below the lower stop SoC.
+            stop = min(slot.charge_limit_soc, stop)
+            restart = stop - max(settings.max_charge_soc - settings.restart_charge_soc, 0)
+        ok, why = may_charge(inp, stop, restart)
+        if not ok and lowered and why == "max_soc_reached":
+            why = "charge_target_reached"
         if not ok:
             return _idle(inp, why, "victron_ess", blocked=[why], planned_action=planned)
         target = charge_setpoint(slot.buy, settings, limits)

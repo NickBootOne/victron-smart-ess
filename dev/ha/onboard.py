@@ -37,6 +37,8 @@ STEP_DATA: dict[str, Any] = {
     "battery_power": "sensor.gx_sim_battery_power",
     "grid_power": "sensor.gx_sim_grid_power",
     "pv_power": "sensor.gx_sim_pv_power",
+    "solar_forecast_today": "sensor.gx_sim_energy_production_today",
+    "solar_forecast_tomorrow": "sensor.gx_sim_energy_production_tomorrow",
     "battery_voltage": "sensor.gx_sim_battery_voltage",
     "battery_temperature": "sensor.gx_sim_battery_temperature",
     "charge_current_limit": "sensor.gx_sim_charge_current_limit",

@@ -77,6 +77,9 @@ class PlanSlot:
     power_w: int = 0  # expected grid setpoint for the action
     override: str | None = None
     past: bool = False
+    # Lower SoC at which this charge quarter stops (solar-aware daily target); None means
+    # the normal maximum charge SoC applies.
+    charge_limit_soc: float | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -92,6 +95,7 @@ class PlanSlot:
             "power_w": self.power_w,
             "override": self.override,
             "past": self.past,
+            "charge_limit_soc": self.charge_limit_soc,
         }
 
 
@@ -114,6 +118,10 @@ class DaySummary:
     no_charge_reason: str | None = None
     no_charge_value: float | None = None
     no_charge_limit: float | None = None
+    # Solar-aware grid charge target (None when the feature is off).
+    charge_target_soc: float | None = None
+    charge_target_reason: str | None = None
+    expected_solar_kwh: float | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {k: getattr(self, k) for k in self.__slots__}  # type: ignore[attr-defined]
