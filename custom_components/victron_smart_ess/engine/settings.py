@@ -254,7 +254,9 @@ def validate_settings(settings: Settings, limits: InstallationLimits | None = No
         errors.append("min_sell_soc_above_max")
     if settings.restart_sell_soc < settings.min_sell_soc:
         errors.append("restart_sell_below_min")
-    if settings.solar_min_charge_soc > settings.max_charge_soc:
+    # Only relevant while the feature is on: an unused default must never block other
+    # settings changes on installations with a low maximum charge SoC.
+    if settings.solar_charging and settings.solar_min_charge_soc > settings.max_charge_soc:
         errors.append("solar_min_above_max")
     if settings.battery_min_temp_c >= settings.battery_max_temp_c:
         errors.append("temp_range_invalid")

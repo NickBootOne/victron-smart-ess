@@ -124,7 +124,7 @@ def test_target_unknown_capacity_keeps_maximum():
 
 
 def test_validation_rejects_minimum_above_maximum():
-    s = settings(solar_min_charge_soc=96.0)
+    s = settings(solar_charging=True, solar_min_charge_soc=96.0)
     assert "solar_min_above_max" in validate_settings(s)
 
 
@@ -256,3 +256,34 @@ def test_stored_settings_without_solar_keys_keep_feature_off():
     assert restored.solar_charging is False
     assert restored.solar_daytime_use_kwh == 6.0
     assert restored.solar_min_charge_soc == 30.0
+
+
+def test_validation_ignores_solar_minimum_while_feature_is_off():
+    s = settings(
+        max_charge_soc=20.0, restart_charge_soc=15.0, min_sell_soc=10.0, restart_sell_soc=15.0
+    )
+    assert validate_settings(s) == []
+    s.solar_charging = True
+    assert "solar_min_above_max" in validate_settings(s)
+
+
+def test_large_hysteresis_gap_still_restarts_below_low_target():
+    s = settings(
+        strategy=Strategy.MAX_SELF_CONSUMPTION, solar_charging=True, restart_charge_soc=60.0
+    )
+    now = datetime.combine(DAY, time(0, 20), AMS)
+    plan = build_plan(
+        PlanInput(
+            day_slots(DAY, winter_prices()),
+            s,
+            limits(),
+            now,
+            AMS,
+            soc=10.0,
+            solar_kwh={DAY: 40.0},
+        )
+    )
+    assert plan.slot_at(now).charge_limit_soc == 30.0
+    # gap 35 % is capped at half the 30 % target: restart below 15 %
+    assert _decide(plan, s, 10.0, now).action is Action.CHARGE
+    assert _decide(plan, s, 20.0, now).action is Action.IDLE

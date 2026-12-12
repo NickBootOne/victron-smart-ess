@@ -67,7 +67,8 @@ target  = max_charge_soc − surplus / battery_capacity × 100   (never below so
   needed; charging always stops at the target.
 - **Sun expected** (summer): self-use charging stops at the lower target
   (`charge_target_reached`), so the solar surplus has room. The hysteresis gap
-  (`max_charge_soc − restart_charge_soc`) applies below the lower target.
+  (`max_charge_soc − restart_charge_soc`) applies below the lower target, but at most
+  half the target, so charging can always start again.
 - **Not limited by the target:** manual charge quarters, quarters at or below the absolute
   cheap price, and charging for a profitable sale.
 - **Unknown or stale forecast** (unavailable, invalid, or not reported for 12 hours): the
