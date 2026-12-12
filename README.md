@@ -19,6 +19,24 @@ scripts or extra cards. Current version: **2026.12.11**.
 > and switch simulation off yourself. The integration has been unit- and integration-tested, but
 > not yet validated on many real installations.
 
+## The dashboard card
+
+**See your whole day at a glance, and take over whenever you want.** The Planning tab shows every
+quarter hour of today and tomorrow: the price bars, which quarters charge (green) and sell
+(orange), and the expected battery level. Tap any quarter to see why it was chosen, and switch it to
+*Charge*, *Sell*, *Normal* or *Block* with one tap. In the example below, the 22:00–23:00 quarters
+were added by hand to top up the battery at an evening dip.
+
+![Planning tab: price chart per quarter with planned charge and sell quarters, and a manually planned charge quarter at 22:00](https://raw.githubusercontent.com/NickBootOne/victron-smart-ess/main/docs/images/planning-en.png)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/NickBootOne/victron-smart-ess/main/docs/images/overview-en.png" alt="Overview tab: current action, state of charge, power, prices, next charge and sell, system status and controls" width="420">
+</p>
+
+The Overview tab shows what the battery is doing now and why, the next charge and sell moment, the
+system status and the controls. Screenshots come from the built-in test installation with a
+simulated Victron system (see [dev/README.md](dev/README.md)).
+
 ### Icon visibility
 
 The README uses an absolute image URL so it also renders inside HACS. The integration ships its

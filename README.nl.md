@@ -18,6 +18,24 @@ scripts of extra kaarten. Actuele versie: **2026.12.11**.
 > hebt bevestigd en simulatie zelf uitzet. De integratie is met unit- en integratietests getest, maar
 > nog niet op veel echte installaties gevalideerd.
 
+## De dashboardkaart
+
+**Zie in één oogopslag je hele dag, en neem het over wanneer je wilt.** Het tabblad Planning toont
+elk kwartier van vandaag en morgen: de prijsbalken, welke kwartieren laden (groen) en verkopen
+(oranje), en het verwachte accuniveau. Tik op een kwartier om te zien waarom het gekozen is, en zet
+het met één tik op *Laden*, *Verkopen*, *Normaal* of *Blokkeren*. In het voorbeeld hieronder zijn de
+kwartieren van 22:00 tot 23:00 met de hand toegevoegd om de accu bij een avonddip bij te laden.
+
+![Tabblad Planning: prijsgrafiek per kwartier met geplande laad- en verkoopkwartieren, en een handmatig ingepland laadkwartier om 22:00](https://raw.githubusercontent.com/NickBootOne/victron-smart-ess/main/docs/images/planning-nl.png)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/NickBootOne/victron-smart-ess/main/docs/images/overview-nl.png" alt="Tabblad Overzicht: huidige actie, laadtoestand, vermogens, prijzen, volgende laad- en verkoopmoment, systeemstatus en bediening" width="420">
+</p>
+
+Het tabblad Overzicht toont wat de accu nu doet en waarom, het volgende laad- en verkoopmoment, de
+systeemstatus en de bediening. De schermafbeeldingen komen uit de ingebouwde testinstallatie met een
+gesimuleerd Victron-systeem (zie [dev/README.md](dev/README.md)).
+
 Het icoon in deze README gebruikt een volledige openbare URL, zodat HACS het ook kan tonen. Het eigen
 integratie-icoon wordt meegeleverd in de lokale brand-map en is zichtbaar in Home Assistant vanaf
 **2026.3** (na een update kan een browser-/appverversing nodig zijn vanwege afbeeldingscaching). Een
