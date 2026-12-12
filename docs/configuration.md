@@ -30,7 +30,10 @@ for example one for each GX device.
    - battery, grid, PV and EV-charger power;
    - BMS charge/discharge current limits;
    - battery voltage and temperature;
-   - grid import/export energy meters.
+   - grid import/export energy meters;
+   - expected solar energy today and tomorrow (kWh), for example from Forecast.Solar
+     or Solcast. Used by solar-aware charging (see
+     [trading-strategy.md](trading-strategy.md#solar-aware-charging)).
 
    Each field explains what the entity is, its expected unit, where to find it, and what
    you lose without it.

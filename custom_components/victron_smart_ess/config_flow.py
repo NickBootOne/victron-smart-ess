@@ -48,6 +48,8 @@ MEASUREMENT_ROLES = (
     "battery_power",
     "grid_power",
     "pv_power",
+    "solar_forecast_today",
+    "solar_forecast_tomorrow",
     "ev_charger_power",
     "grid_import_energy",
     "grid_export_energy",

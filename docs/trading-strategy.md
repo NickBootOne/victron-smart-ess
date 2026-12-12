@@ -27,11 +27,13 @@ engine.
    - The engine charges only the energy that the accepted sales, plus self-use, can use.
    - This is capped by `capacity × (max_charge_soc − min_sell_soc)`.
    - One expensive spike therefore cannot justify hours of charging.
-6. **Absolute cheap price.** A quarter at or below `absolute_charge_price` (default
+6. **Solar-aware charge target** (optional, off by default). See
+   [Solar-aware charging](#solar-aware-charging) below.
+7. **Absolute cheap price.** A quarter at or below `absolute_charge_price` (default
    €0.14/kWh) is always a charge quarter, whatever the margin.
-7. **Blocked windows** and **manual quarter overrides** (charge, sell, idle, block) are
+8. **Blocked windows** and **manual quarter overrides** (charge, sell, idle, block) are
    applied last.
-8. **Power.**
+9. **Power.**
    - Charging uses `charge_power_w` (8000 W). Higher tiers apply at negative prices:
      10000 W at ≤ −€0.05 and 12000 W at ≤ −€0.10.
    - Selling uses `−sell_power_w` (−5000 W).
@@ -44,6 +46,43 @@ when you click a quarter.
 When a day has no charging planned, the engine also reports the main reason
 (`no_charge_reason`) with the best value found and the limit it had to meet. The Planning
 tab shows it above the chart.
+
+## Solar-aware charging
+
+How much to charge from the grid depends on how much sun the day brings. With
+`solar_charging` on and a daily solar forecast configured (expected kWh today and
+tomorrow, for example Forecast.Solar or Solcast), the engine sets a **grid charge target**
+per day:
+
+```
+surplus = max(expected_solar_kwh − solar_daytime_use_kwh, 0)
+target  = max_charge_soc − surplus / battery_capacity × 100   (never below solar_min_charge_soc)
+```
+
+- **Little sun** (winter): the target is `max_charge_soc`. The cheapest quarters needed to
+  reach it are added to the plan (`charge_target_fill`), as long as charging is not more
+  expensive than buying the energy later (`buy / efficiency + wear ≤ expected future buy
+  price`). `min_margin` does not apply to these quarters. The battery level at the start of
+  a future day is unknown and assumed empty, so the plan may show more quarters than
+  needed; charging always stops at the target.
+- **Sun expected** (summer): self-use charging stops at the lower target
+  (`charge_target_reached`), so the solar surplus has room. The hysteresis gap
+  (`max_charge_soc − restart_charge_soc`) applies below the lower target, but at most
+  half the target, so charging can always start again.
+- **Not limited by the target:** manual charge quarters, quarters at or below the absolute
+  cheap price, and charging for a profitable sale.
+- **Unknown or stale forecast** (unavailable, invalid, or not reported for 12 hours): the
+  engine is never told "no sun" or "lots of sun". It plans on price only, as without this
+  feature, and the card says so.
+
+The Planning tab shows the expected sun, the target and the reason per day. A charge
+quarter that stops early shows "Stops at" in its details.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `solar_charging` | off | Switch the feature on (also a switch entity) |
+| `solar_daytime_use_kwh` | 6 kWh | Household use while the sun shines; only solar above this fills the battery |
+| `solar_min_charge_soc` | 30 % | Lowest grid charge target on a sunny day |
 
 ## Strategies
 

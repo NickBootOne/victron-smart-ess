@@ -10,7 +10,7 @@
 
 *Slim energiebeheer voor Home Assistant.* Laad en ontlaad een **Victron ESS**-accu op basis van
 dynamische energieprijzen, volledig via de Home Assistant-interface: geen YAML, template-sensoren,
-scripts of extra kaarten. Actuele versie: **2026.12.10**.
+scripts of extra kaarten. Actuele versie: **2026.12.11**.
 
 > [!IMPORTANT]
 > Elke nieuwe installatie start in **simulatiemodus**. De planning en beslissingen worden berekend
@@ -39,6 +39,9 @@ Victron- of Home Assistant-logo.
   laden), een absolute goedkope-prijsregel en meer laadvermogen bij negatieve prijzen.
 - **Strategieën**: gebalanceerd, maximaal eigen verbruik, maximaal handelen, alleen goedkoop laden en
   handmatig; geblokkeerde tijdvakken en handmatige keuzes per kwartier.
+- **Laden op zonneverwachting** (optioneel): met een zonneverwachting per dag (bijvoorbeeld
+  Forecast.Solar of Solcast) laadt de accu op donkere dagen voller uit het net en blijft er op
+  zonnige dagen ruimte voor de zon.
 - **Regelmodi**: automatisch, normaal ESS, geforceerd laden, geforceerd verkopen (met tijdslimiet) en
   uit. Automatisch laden en automatisch verkopen zijn los uit te zetten.
 - **Elke beslissing wordt uitgelegd**: de kaart en entiteiten tonen waarom een kwartier gekozen of

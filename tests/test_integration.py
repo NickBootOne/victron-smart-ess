@@ -375,3 +375,35 @@ async def test_settings_change_on_small_installation_with_default_tiers(
     manager.update({"min_margin": 0.05})
     assert manager.settings.simulation is False
     assert manager.settings.min_margin == 0.05
+
+
+async def test_solar_forecast_sets_daily_charge_target(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(NOW)
+    set_states(hass)
+    hass.states.async_set("sensor.solar_today", "14000", {"unit_of_measurement": "Wh"})
+    hass.states.async_set("sensor.solar_tomorrow", "unavailable", {"unit_of_measurement": "kWh"})
+    data = entry_data()
+    data["entities"]["solar_forecast_today"] = "sensor.solar_today"
+    data["entities"]["solar_forecast_tomorrow"] = "sensor.solar_tomorrow"
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+
+    await coordinator.async_refresh()
+    assert coordinator.data.plan.days[0].charge_target_soc is None  # off by default
+
+    coordinator.settings_manager.update({"solar_charging": True})
+    await coordinator.async_refresh()
+    today, tomorrow = coordinator.data.plan.days
+    assert today.expected_solar_kwh == 14.0
+    assert today.charge_target_reason == "sun_expected"
+    assert today.charge_target_soc == 70.0  # 95 % - (14 - 6) kWh / 32 kWh
+    assert tomorrow.charge_target_reason == "solar_unknown"
+    assert "solar_forecast_unavailable" in coordinator.data.plan.notes
+    switch = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, f"{entry.entry_id}_solar_charging"
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(switch).state == "on"

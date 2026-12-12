@@ -17,7 +17,15 @@ async def async_setup_platform(
     hass: HomeAssistant, config: Any, add: AddEntitiesCallback, discovery_info: Any = None
 ) -> None:
     sim: Sim = hass.data[DOMAIN]
-    add([SetpointRam(sim), SetpointPermanent(sim), MaxFeedIn(sim)])
+    add(
+        [
+            SetpointRam(sim),
+            SetpointPermanent(sim),
+            MaxFeedIn(sim),
+            SolarForecastInput(sim, "today"),
+            SolarForecastInput(sim, "tomorrow"),
+        ]
+    )
 
 
 class SimNumber(SimEntity, NumberEntity):
@@ -69,4 +77,26 @@ class MaxFeedIn(SimNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         self.sim.max_feed_in = value
+        self.async_write_ha_state()
+
+
+class SolarForecastInput(SimEntity, NumberEntity):
+    """Set the simulated solar forecast to test dark and sunny days."""
+
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 0.5
+
+    def __init__(self, sim: Sim, day: str) -> None:
+        super().__init__(sim, "number", f"solar_{day}", f"Set solar forecast {day}")
+        self._attr = f"solar_{day}_kwh"
+
+    @property
+    def native_value(self) -> float:
+        return getattr(self.sim, self._attr)
+
+    async def async_set_native_value(self, value: float) -> None:
+        setattr(self.sim, self._attr, value)
         self.async_write_ha_state()

@@ -70,6 +70,8 @@
           "battery_power": "Accuvermogen",
           "grid_power": "Netvermogen (import/export)",
           "pv_power": "Zonneproductie",
+          "solar_forecast_today": "Verwachte zonne-energie vandaag",
+          "solar_forecast_tomorrow": "Verwachte zonne-energie morgen",
           "ev_charger_power": "Laadpaalvermogen",
           "grid_import_energy": "Netimportmeter (totaal)",
           "grid_export_energy": "Netexportmeter (totaal)",
@@ -83,6 +85,8 @@
           "battery_power": "Optioneel · lezen · `sensor`, W of kW, positief = laden. Voorbeeld: `sensor.gx_device_dc_battery_power`. Nodig voor accu-throughput in de historie; toont het werkelijke accuvermogen naast het setpoint.",
           "grid_power": "Optioneel · lezen · `sensor`, W of kW, positief = import. Voorbeeld: `sensor.3_fase_meter_meterkast_power`. Bewaking en toekomstige dynamische netbegrenzing.",
           "pv_power": "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_pv_huawei_vermogen`. Getoond op het dashboard.",
+          "solar_forecast_today": "Optioneel · lezen · `sensor`, kWh/Wh/MWh. Zonneverwachting voor de dag, bijv. Forecast.Solar 'Estimated energy production - today' (`sensor.energy_production_today`) of Solcast 'Forecast today'. Gebruikt door laden op zonneverwachting: op een zonnige dag stopt laden uit het net eerder, zodat de zon de accu kan vullen.",
+          "solar_forecast_tomorrow": "Optioneel · lezen · `sensor`, kWh/Wh/MWh. Hetzelfde voor morgen, bijv. `sensor.energy_production_tomorrow`. Zonder deze entiteit wordt morgen alleen op prijs gepland.",
           "ev_charger_power": "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_laadpaal_vermogen`. Getoond op het dashboard; voorbereid op netcapaciteitsbeheer.",
           "grid_import_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van ingekochte energie/kosten.",
           "grid_export_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van teruglevering/opbrengsten.",
@@ -199,6 +203,8 @@
           "battery_power": "Accuvermogen",
           "grid_power": "Netvermogen (import/export)",
           "pv_power": "Zonneproductie",
+          "solar_forecast_today": "Verwachte zonne-energie vandaag",
+          "solar_forecast_tomorrow": "Verwachte zonne-energie morgen",
           "ev_charger_power": "Laadpaalvermogen",
           "grid_import_energy": "Netimportmeter (totaal)",
           "grid_export_energy": "Netexportmeter (totaal)",
@@ -212,6 +218,8 @@
           "battery_power": "Optioneel · lezen · `sensor`, W of kW, positief = laden. Voorbeeld: `sensor.gx_device_dc_battery_power`. Nodig voor accu-throughput in de historie; toont het werkelijke accuvermogen naast het setpoint.",
           "grid_power": "Optioneel · lezen · `sensor`, W of kW, positief = import. Voorbeeld: `sensor.3_fase_meter_meterkast_power`. Bewaking en toekomstige dynamische netbegrenzing.",
           "pv_power": "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_pv_huawei_vermogen`. Getoond op het dashboard.",
+          "solar_forecast_today": "Optioneel · lezen · `sensor`, kWh/Wh/MWh. Zonneverwachting voor de dag, bijv. Forecast.Solar 'Estimated energy production - today' (`sensor.energy_production_today`) of Solcast 'Forecast today'. Gebruikt door laden op zonneverwachting: op een zonnige dag stopt laden uit het net eerder, zodat de zon de accu kan vullen.",
+          "solar_forecast_tomorrow": "Optioneel · lezen · `sensor`, kWh/Wh/MWh. Hetzelfde voor morgen, bijv. `sensor.energy_production_tomorrow`. Zonder deze entiteit wordt morgen alleen op prijs gepland.",
           "ev_charger_power": "Optioneel · lezen · `sensor`, W of kW. Voorbeeld: `sensor.kwh_meter_laadpaal_vermogen`. Getoond op het dashboard; voorbereid op netcapaciteitsbeheer.",
           "grid_import_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van ingekochte energie/kosten.",
           "grid_export_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van teruglevering/opbrengsten.",
@@ -380,6 +388,9 @@
       },
       "simulation": {
         "name": "Simulatiemodus"
+      },
+      "solar_charging": {
+        "name": "Laden op zonneverwachting"
       }
     },
     "select": {

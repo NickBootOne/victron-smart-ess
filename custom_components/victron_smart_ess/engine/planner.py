@@ -20,12 +20,17 @@ Algorithm (per calendar day, or one rolling 24 h window):
              (each sell quarter can only absorb ``sell_power * 0.25 h`` of energy, so one
              price spike cannot justify hours of charging) or (c) the self-use value
              (expected future buy price) depending on the strategy.
-5. Apply manual quarter overrides.
+5. Solar-aware charge target (optional, see ``engine/solar.py``): on a dark day the
+   cheapest quarters needed to reach the day's target are added when charging is not
+   more expensive than buying later (self-use value); on a sunny day self-use charging
+   stops at a lower SoC so the solar surplus has room.
+6. Apply manual quarter overrides.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from statistics import fmean
@@ -33,6 +38,7 @@ from statistics import fmean
 from .models import Action, DaySummary, Plan, PlanSlot, PriceSlot
 from .power import charge_setpoint, sell_setpoint
 from .settings import Horizon, InstallationLimits, Settings, Strategy
+from .solar import ChargeTarget, charge_target
 
 QUARTER = timedelta(minutes=15)
 QUARTER_H = 0.25
@@ -54,6 +60,13 @@ class PlanInput:
     tz: tzinfo
     overrides: dict[str, str] = field(default_factory=dict)  # UTC ISO start -> action
     soc: float | None = None
+    # Expected solar yield per local date (kWh); None = configured but unknown or stale.
+    solar_kwh: dict[date, float | None] = field(default_factory=dict)
+
+
+# Charges with these reasons are not limited by the solar charge target: they pay off on
+# their own (trade, very cheap price) or were chosen by the user.
+UNLIMITED_CHARGE_REASONS = {"manual_override", "absolute_cheap_price", "trade_margin_ok"}
 
 
 def slot_key(start: datetime) -> str:
@@ -268,6 +281,33 @@ def build_plan(inp: PlanInput) -> Plan:
         if self_ok:
             slot.reasons.append("self_use_value_ok")
 
+    # ------------------------------------------------ solar charge target
+    targets: dict[date, ChargeTarget] = {}
+    if settings.solar_charging:
+        targets = {
+            d: charge_target(inp.solar_kwh.get(d), settings, limits) for d in (today, tomorrow)
+        }
+        if any(t.reason == "solar_unknown" for t in targets.values()):
+            notes.append("solar_forecast_unavailable")
+        if (
+            strategy in RANKED_CHARGE_STRATEGIES
+            and settings.auto_charge
+            and limits.battery_capacity_kwh > 0
+        ):
+            for day, fill_target in targets.items():
+                if fill_target.reason == "solar_unknown":
+                    continue  # unknown forecast: keep the normal, price-only plan
+                start_soc = inp.soc if day == today and inp.soc is not None else 0.0
+                need = limits.battery_capacity_kwh * (fill_target.soc - start_soc) / 100
+                _fill_to_target(
+                    [s for s in slots if s.start.astimezone(tz).date() == day],
+                    need,
+                    is_blocked=lambda s: blocked(s, Action.CHARGE),
+                    self_use_value=self_use_value,
+                    settings=settings,
+                    limits=limits,
+                )
+
     # ------------------------------------------------- absolute cheap price
     if strategy is not Strategy.MANUAL:
         for slot in slots:
@@ -303,6 +343,14 @@ def build_plan(inp: PlanInput) -> Plan:
             target.rejected.append("manual_block")
 
     for slot in slots:
+        day_target = targets.get(slot.start.astimezone(tz).date())
+        if (
+            slot.action is Action.CHARGE
+            and day_target is not None
+            and day_target.lowered
+            and not UNLIMITED_CHARGE_REASONS.intersection(slot.reasons)
+        ):
+            slot.charge_limit_soc = day_target.soc
         if (
             _in_blocked_window(
                 PriceSlot(slot.start, slot.end, slot.buy, slot.sell), settings, tz, Action.CHARGE
@@ -324,7 +372,12 @@ def build_plan(inp: PlanInput) -> Plan:
 
     days = [
         _summarise(
-            day, [s for s in slots if s.start.astimezone(tz).date() == day], tz, settings, limits
+            day,
+            [s for s in slots if s.start.astimezone(tz).date() == day],
+            tz,
+            settings,
+            limits,
+            target=targets.get(day),
         )
         for day in (today, tomorrow)
     ]
@@ -340,6 +393,47 @@ def build_plan(inp: PlanInput) -> Plan:
         soc_forecast=_soc_forecast(slots, inp.soc, settings, limits, now),
         notes=notes,
     )
+
+
+def _fill_to_target(
+    day_slots: list[PlanSlot],
+    need_kwh: float,
+    *,
+    is_blocked: Callable[[PlanSlot], bool],
+    self_use_value: Callable[[datetime], float | None],
+    settings: Settings,
+    limits: InstallationLimits,
+) -> None:
+    """Add the cheapest quarters needed to bring the battery up to the day's target.
+
+    A quarter is only added when charging is not more expensive than buying the energy
+    later (expected future buy price). The SoC at the start of a future day is unknown,
+    so it is assumed empty: this may plan more quarters than needed, but charging always
+    stops at the target (``engine/decision.py``).
+    """
+    eff = max(settings.round_trip_efficiency, 0.01)
+    pool = [
+        s
+        for s in day_slots
+        if not s.past and s.buy is not None and s.action is not Action.SELL and not is_blocked(s)
+    ]
+    for slot in sorted(pool, key=lambda s: (s.buy, s.start)):
+        if need_kwh <= 0:
+            break
+        assert slot.buy is not None
+        energy = charge_setpoint(slot.buy, settings, limits) * QUARTER_H / 1000 * eff
+        if energy <= 0:
+            break
+        if slot.action is Action.CHARGE:
+            need_kwh -= energy
+            continue
+        suv = self_use_value(slot.end)
+        if suv is None or suv - slot.buy / eff - settings.battery_wear_cost < 0:
+            continue
+        slot.action = Action.CHARGE
+        slot.rejected = [r for r in slot.rejected if r not in ("margin_too_low", "no_future_value")]
+        slot.reasons.append("charge_target_fill")
+        need_kwh -= energy
 
 
 def _replacement_costs(
@@ -413,7 +507,13 @@ def _expected_quarters(day: date, tz: tzinfo) -> int:
 
 
 def _summarise(
-    day: date, slots: list[PlanSlot], tz: tzinfo, settings: Settings, limits: InstallationLimits
+    day: date,
+    slots: list[PlanSlot],
+    tz: tzinfo,
+    settings: Settings,
+    limits: InstallationLimits,
+    *,
+    target: ChargeTarget | None = None,
 ) -> DaySummary:
     buys = [s.buy for s in slots if s.buy is not None]
     sells = [s.sell for s in slots if s.sell is not None]
@@ -437,6 +537,11 @@ def _summarise(
         no_charge_reason=reason,
         no_charge_value=value,
         no_charge_limit=limit,
+        charge_target_soc=None if target is None else target.soc,
+        charge_target_reason=None if target is None else target.reason,
+        expected_solar_kwh=(
+            None if target is None or target.expected_kwh is None else round(target.expected_kwh, 2)
+        ),
     )
 
 
@@ -461,9 +566,12 @@ def _soc_forecast(
     for slot in slots:
         if slot.end <= now:
             continue
-        if slot.action is Action.CHARGE and level < settings.max_charge_soc:
+        limit = (
+            slot.charge_limit_soc if slot.charge_limit_soc is not None else settings.max_charge_soc
+        )
+        if slot.action is Action.CHARGE and level < limit:
             level += slot.power_w * QUARTER_H / 1000 * eff_one_way / capacity * 100
-            level = min(level, settings.max_charge_soc)
+            level = min(level, limit)
         elif slot.action is Action.SELL and level > settings.min_sell_soc:
             level -= abs(slot.power_w) * QUARTER_H / 1000 / eff_one_way / capacity * 100
             level = max(level, settings.min_sell_soc)

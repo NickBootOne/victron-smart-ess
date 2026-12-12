@@ -45,6 +45,9 @@ class Sim:
     pv_w: float = 0.0
     battery_w: float = 0.0
     grid_w: float = 0.0
+    # Daily solar forecast (like Forecast.Solar), adjustable to test dark and sunny days
+    solar_today_kwh: float = 4.0
+    solar_tomorrow_kwh: float = 18.0
     listeners: list[Callable[[], None]] = field(default_factory=list)
 
     def target_grid_w(self) -> float:

@@ -16,6 +16,7 @@ export interface PlanSlot {
   power_w: number;
   override: string | null;
   past: boolean;
+  charge_limit_soc?: number | null;
 }
 
 export interface DaySummary {
@@ -34,6 +35,9 @@ export interface DaySummary {
   no_charge_reason?: string | null;
   no_charge_value?: number | null;
   no_charge_limit?: number | null;
+  charge_target_soc?: number | null;
+  charge_target_reason?: string | null;
+  expected_solar_kwh?: number | null;
 }
 
 export interface Plan {
