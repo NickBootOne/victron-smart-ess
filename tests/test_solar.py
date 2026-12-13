@@ -142,8 +142,9 @@ def test_dark_winter_day_fills_cheapest_quarters_to_target():
     assert filled, "low solar should plan grid charging"
     assert all("charge_target_fill" in s.reasons for s in filled)
     assert all(s.buy == 0.30 for s in filled)
-    # 32 kWh * (95 - 20) % = 24 kWh, 8 kW * 0.25 h * 0.9 = 1.8 kWh per quarter -> 14
-    assert len(filled) == 14
+    # 32 kWh * (95 - 20) % = 24 kWh; (8 - 1 kW house) * 0.25 h * 0.9 = 1.575 kWh per
+    # quarter -> 16
+    assert len(filled) == 16
     day = plan.days[0]
     assert day.charge_target_soc == 95.0
     assert day.charge_target_reason == "little_sun"
@@ -188,7 +189,35 @@ def test_fill_minimum_gain_is_a_setting():
 def test_fill_keeps_cheap_night_quarters():
     # 0.30 / 0.9 = 0.333 vs ~0.36 later saves ~0.03: still worth it
     plan = plan_for(winter_prices(), {DAY: 2.0}, solar_charging=True)
-    assert len(charges(plan)) == 14
+    assert len(charges(plan)) == 16
+
+
+@pytest.mark.parametrize(
+    ("house_w", "quarters"),
+    [(0, 14), (1000, 16), (2000, 18)],  # 24 kWh / ((8 kW - house) * 0.25 h * 0.9)
+)
+def test_fill_counts_on_household_use_while_charging(house_w, quarters):
+    plan = plan_for(winter_prices(), {DAY: 2.0}, solar_charging=True, charge_house_load_w=house_w)
+    assert len(charges(plan)) == quarters
+    # the setpoint itself never changes: the house load only shapes the plan
+    assert all(s.power_w == 8000 for s in charges(plan))
+
+
+def test_fill_plans_nothing_when_the_house_takes_the_whole_setpoint():
+    plan = plan_for(winter_prices(), {DAY: 2.0}, solar_charging=True, charge_house_load_w=8000)
+    assert charges(plan) == []
+
+
+def test_soc_forecast_subtracts_household_use():
+    def first_step(house_w):
+        plan = plan_for(
+            winter_prices(), {DAY: 2.0}, solar_charging=True, charge_house_load_w=house_w
+        )
+        return plan.soc_forecast[1][1] - plan.soc_forecast[0][1]
+
+    # one quarter: (8 - 1 kW) * 0.25 h * sqrt(0.9) / 32 kWh = 5.19 %
+    assert first_step(1000) == pytest.approx(7 * 0.25 * 0.9**0.5 / 32 * 100, abs=0.1)
+    assert first_step(0) > first_step(1000)
 
 
 def test_fill_respects_auto_charge_and_strategy():
@@ -200,8 +229,8 @@ def test_fill_respects_auto_charge_and_strategy():
 def test_sunny_day_limits_self_use_charging():
     plan = plan_for(winter_prices(), {DAY: 14.0}, solar_charging=True, soc=20.0)
     filled = charges(plan)
-    # target 70 %: 32 kWh * 50 % = 16 kWh -> 9 quarters, each limited to 70 %
-    assert len(filled) == 9
+    # target 70 %: 32 kWh * 50 % = 16 kWh / 1.575 kWh -> 11 quarters, each limited to 70 %
+    assert len(filled) == 11
     assert all(s.charge_limit_soc == 70.0 for s in filled)
     assert plan.days[0].charge_target_reason == "sun_expected"
     # the SoC forecast stops at the target
@@ -246,7 +275,7 @@ def test_dst_days(dst_day):
     prices = winter_prices() + [0.35] * 4
     plan = plan_for(prices, {dst_day: 0.0}, solar_charging=True, day=dst_day)
     assert plan.days[0].charge_target_soc == 95.0
-    assert len(charges(plan)) == 14
+    assert len(charges(plan)) == 16
 
 
 # ----------------------------------------------------------------- decision
@@ -289,6 +318,7 @@ def test_stored_settings_without_solar_keys_keep_feature_off():
         "solar_daytime_use_kwh",
         "solar_min_charge_soc",
         "solar_fill_min_margin",
+        "charge_house_load_w",
     ):
         old.pop(key)
     restored = Settings.from_dict(old)
@@ -296,6 +326,7 @@ def test_stored_settings_without_solar_keys_keep_feature_off():
     assert restored.solar_daytime_use_kwh == 6.0
     assert restored.solar_min_charge_soc == 30.0
     assert restored.solar_fill_min_margin == 0.02
+    assert restored.charge_house_load_w == 1000
 
 
 def test_validation_ignores_solar_minimum_while_feature_is_off():

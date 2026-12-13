@@ -36,7 +36,7 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from statistics import fmean
 
 from .models import Action, DaySummary, Plan, PlanSlot, PriceSlot
-from .power import charge_setpoint, sell_setpoint
+from .power import battery_charge_w, charge_setpoint, sell_setpoint
 from .settings import Horizon, InstallationLimits, Settings, Strategy
 from .solar import ChargeTarget, charge_target
 
@@ -175,7 +175,7 @@ def build_plan(inp: PlanInput) -> Plan:
             ]
         if ranked_charge:
             supply = [
-                (s.buy, charge_setpoint(s.buy, settings, limits) * QUARTER_H / 1000 * eff)
+                (s.buy, battery_charge_w(s.buy, settings, limits) * QUARTER_H / 1000 * eff)
                 for s in ranked_charge
                 if s.buy is not None
             ]
@@ -226,7 +226,7 @@ def build_plan(inp: PlanInput) -> Plan:
 
     # ---------------------------------------------- energy matched allocation
     charge_energy = {
-        id(s): charge_setpoint(s.buy, settings, limits) * QUARTER_H / 1000 * eff
+        id(s): battery_charge_w(s.buy, settings, limits) * QUARTER_H / 1000 * eff
         for s in charge_candidates
     }
     allocated: dict[int, float] = defaultdict(float)
@@ -422,7 +422,7 @@ def _fill_to_target(
         if need_kwh <= 0:
             break
         assert slot.buy is not None
-        energy = charge_setpoint(slot.buy, settings, limits) * QUARTER_H / 1000 * eff
+        energy = battery_charge_w(slot.buy, settings, limits) * QUARTER_H / 1000 * eff
         if energy <= 0:
             break
         if slot.action is Action.CHARGE:
@@ -556,10 +556,11 @@ def _soc_forecast(
     limits: InstallationLimits,
     now: datetime,
 ) -> list[tuple[datetime, float]] | None:
-    """Rough SoC prediction from planned actions only (ignores load and PV).
+    """Rough SoC prediction from planned actions only (ignores PV).
 
-    Uses the grid setpoint as an upper bound for battery power, so it is an optimistic
-    estimate. Labelled as a forecast in the UI.
+    A charge quarter adds the charge setpoint minus the expected household use
+    (``charge_house_load_w``); a sell quarter uses the sell setpoint. Labelled as a
+    forecast in the UI.
     """
     if soc is None or limits.battery_capacity_kwh <= 0:
         return None
@@ -574,7 +575,8 @@ def _soc_forecast(
             slot.charge_limit_soc if slot.charge_limit_soc is not None else settings.max_charge_soc
         )
         if slot.action is Action.CHARGE and level < limit:
-            level += slot.power_w * QUARTER_H / 1000 * eff_one_way / capacity * 100
+            charge_w = max(slot.power_w - settings.charge_house_load_w, 0)
+            level += charge_w * QUARTER_H / 1000 * eff_one_way / capacity * 100
             level = min(level, limit)
         elif slot.action is Action.SELL and level > settings.min_sell_soc:
             level -= abs(slot.power_w) * QUARTER_H / 1000 / eff_one_way / capacity * 100

@@ -389,10 +389,10 @@ def test_missing_price_slots_are_skipped():
 
 
 def test_sell_margin_uses_only_the_charge_quarters_it_needs():
-    # 4 sells of 1.25 kWh need 5 kWh: three quarters of 1.8 kWh at 0.29, not the
-    # average of all 16 candidates. 0.39 - 0.29 / 0.9 = 0.0678 >= 0.06.
+    # 4 sells of 1.25 kWh need 5 kWh: three quarters of 1.8 kWh at 0.29 (no household
+    # use), not the average of all 16 candidates. 0.39 - 0.29 / 0.9 = 0.0678 >= 0.06.
     prices = [0.29] * 3 + [0.31] * 13 + [0.35] * 76 + [0.39] * 4
-    plan = plan_for(prices, strategy=Strategy.BALANCED, min_margin=0.06)
+    plan = plan_for(prices, strategy=Strategy.BALANCED, min_margin=0.06, charge_house_load_w=0)
     sells = actions(plan, Action.SELL)
     assert len(sells) == 4
     assert all(abs(s.margin - (0.39 - 0.29 / 0.9)) < 1e-9 for s in sells)
@@ -402,7 +402,9 @@ def test_sell_margin_uses_only_the_charge_quarters_it_needs():
 def test_sell_margin_rises_in_cost_when_more_energy_is_needed():
     # One cheap quarter (1.8 kWh) covers the first sell (1.25 kWh) and part of the second.
     prices = [0.10] + [0.30] * 15 + [0.35] * 76 + [0.60] * 4
-    plan = plan_for(prices, strategy=Strategy.MAX_TRADING, absolute_charge_price=0.0)
+    plan = plan_for(
+        prices, strategy=Strategy.MAX_TRADING, absolute_charge_price=0.0, charge_house_load_w=0
+    )
     margins = [s.margin for s in plan.slots if s.candidate is Action.SELL]
     assert margins == sorted(margins, reverse=True)
     assert abs(margins[0] - (0.60 - 0.10 / 0.9)) < 1e-9
