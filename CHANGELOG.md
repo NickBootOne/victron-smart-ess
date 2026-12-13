@@ -4,6 +4,18 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.14
+
+### Summary
+EN: A new, clearer icon for Victron Smart ESS.
+NL: Een nieuw, duidelijker icoon voor Victron Smart ESS.
+
+### Highlights
+- 🎨 New icon: a home battery with a lightning bolt and an arrow from green (cheap) to orange (expensive), on a soft blue tile. Easy to recognise in the integration list.
+
+### Changed
+- New icon in Home Assistant (Settings → Devices & services), HACS and the README.
+
 ## 2026.12.13
 
 ### Summary
