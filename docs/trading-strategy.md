@@ -60,9 +60,12 @@ target  = max_charge_soc − surplus / battery_capacity × 100   (never below so
 ```
 
 - **Little sun** (winter): the target is `max_charge_soc`. The cheapest quarters needed to
-  reach it are added to the plan (`charge_target_fill`), as long as charging is not more
-  expensive than buying the energy later (`buy / efficiency + wear ≤ expected future buy
-  price`). `min_margin` does not apply to these quarters. The battery level at the start of
+  reach it are added to the plan (`charge_target_fill`), as long as charging saves at least
+  `solar_fill_min_margin` compared with buying the energy later (`expected future buy
+  price − buy / efficiency − wear ≥ solar_fill_min_margin`). The stricter `min_margin` does
+  not apply to these quarters: winter price spreads are small. A quarter that only breaks
+  even is skipped, so once the cheap night has passed the engine does not chase the target
+  at daytime prices. The battery level at the start of
   a future day is unknown and assumed empty, so the plan may show more quarters than
   needed; charging always stops at the target.
 - **Sun expected** (summer): self-use charging stops at the lower target
@@ -83,6 +86,7 @@ quarter that stops early shows "Stops at" in its details.
 | `solar_charging` | off | Switch the feature on (also a switch entity) |
 | `solar_daytime_use_kwh` | 6 kWh | Household use while the sun shines; only solar above this fills the battery |
 | `solar_min_charge_soc` | 30 % | Lowest grid charge target on a sunny day |
+| `solar_fill_min_margin` | € 0.02/kWh | Minimum gain per kWh for a quarter that charges towards the target |
 
 ## Strategies
 

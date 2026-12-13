@@ -406,8 +406,9 @@ def _fill_to_target(
 ) -> None:
     """Add the cheapest quarters needed to bring the battery up to the day's target.
 
-    A quarter is only added when charging is not more expensive than buying the energy
-    later (expected future buy price). The SoC at the start of a future day is unknown,
+    A quarter is only added when charging saves at least ``solar_fill_min_margin`` per kWh
+    compared with buying the energy later (expected future buy price), after efficiency
+    loss and wear. A quarter that only breaks even is not worth charging. The SoC at the start of a future day is unknown,
     so it is assumed empty: this may plan more quarters than needed, but charging always
     stops at the target (``engine/decision.py``).
     """
@@ -428,7 +429,10 @@ def _fill_to_target(
             need_kwh -= energy
             continue
         suv = self_use_value(slot.end)
-        if suv is None or suv - slot.buy / eff - settings.battery_wear_cost < 0:
+        if suv is None:
+            continue
+        gain = suv - slot.buy / eff - settings.battery_wear_cost
+        if gain < settings.solar_fill_min_margin:
             continue
         slot.action = Action.CHARGE
         slot.rejected = [r for r in slot.rejected if r not in ("margin_too_low", "no_future_value")]
