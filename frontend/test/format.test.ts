@@ -87,7 +87,7 @@ describe("translations", () => {
 
   it("solar settings are in the settings form", () => {
     const keys = SETTINGS.map((s) => s.key);
-    expect(keys).toEqual(expect.arrayContaining(["solar_charging", "solar_daytime_use_kwh", "solar_min_charge_soc"]));
+    expect(keys).toEqual(expect.arrayContaining(["solar_charging", "solar_daytime_use_kwh", "solar_min_charge_soc", "solar_fill_min_margin"]));
   });
 });
 

@@ -4,6 +4,22 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.12
+
+### Summary
+EN: Solar-aware charging no longer charges in quarters that save nothing.
+NL: Laden op zonneverwachting laadt niet meer in kwartieren die niets opleveren.
+
+### Highlights
+- 💶 On a dark day the charge target is only filled in quarters that are really cheaper than buying later: at least € 0.02 per kWh by default, after efficiency loss and wear.
+- 🌙 Cheap night quarters are still used. Once the cheap night has passed, the battery is no longer topped up at daytime prices that only break even.
+
+### Added
+- Setting "Minimum gain for the charge target" on the card (Battery group). Set it to 0 for the previous behaviour.
+
+### Fixed
+- With little sun expected, the plan could charge in an expensive daytime quarter with a margin of € 0.000 to reach the day's charge target.
+
 ## 2026.12.11
 
 ### Summary

@@ -26,12 +26,12 @@ OK = SafetyResult([])
 
 
 def winter_prices() -> list[float]:
-    """Small spread, like a real December day: the normal margin check charges nothing."""
+    """Small spread, like a December day: the normal margin check (0.08) charges nothing."""
     prices = []
     for q in range(96):
         hour = q // 4
         if hour < 6:
-            prices.append(0.312)
+            prices.append(0.30)
         elif hour < 16:
             prices.append(0.36)
         elif hour < 21:
@@ -141,7 +141,7 @@ def test_dark_winter_day_fills_cheapest_quarters_to_target():
     filled = charges(plan)
     assert filled, "low solar should plan grid charging"
     assert all("charge_target_fill" in s.reasons for s in filled)
-    assert all(s.buy == 0.312 for s in filled)
+    assert all(s.buy == 0.30 for s in filled)
     # 32 kWh * (95 - 20) % = 24 kWh, 8 kW * 0.25 h * 0.9 = 1.8 kWh per quarter -> 14
     assert len(filled) == 14
     day = plan.days[0]
@@ -155,6 +155,40 @@ def test_fill_never_charges_at_a_loss():
     # Flat price: charging now (0.30 / 0.9) costs more than buying later (0.30).
     plan = plan_for([0.30] * 96, {DAY: 0.0}, solar_charging=True)
     assert charges(plan) == []
+
+
+def morning_after_prices() -> list[float]:
+    """A dark day after the cheap night: the rest of the day only breaks even."""
+    return [0.26 if q < 40 else 0.315 if q < 48 else 0.36 for q in range(96)]
+
+
+def test_fill_skips_quarters_that_only_break_even():
+    # 10:05, battery still below target: 0.315 / 0.9 = 0.35 vs ~0.356 later saves < 0.02
+    now = datetime.combine(DAY, time(10, 5), AMS)
+    plan = plan_for(morning_after_prices(), {DAY: 2.2}, solar_charging=True, soc=60.0, now=now)
+    assert charges(plan) == []
+    assert plan.days[0].charge_target_reason == "little_sun"
+
+
+def test_fill_minimum_gain_is_a_setting():
+    now = datetime.combine(DAY, time(10, 5), AMS)
+    plan = plan_for(
+        morning_after_prices(),
+        {DAY: 2.2},
+        solar_charging=True,
+        soc=60.0,
+        now=now,
+        solar_fill_min_margin=0.0,
+    )
+    filled = charges(plan)
+    assert filled and all("charge_target_fill" in s.reasons for s in filled)
+    assert all(s.buy == 0.315 for s in filled)
+
+
+def test_fill_keeps_cheap_night_quarters():
+    # 0.30 / 0.9 = 0.333 vs ~0.36 later saves ~0.03: still worth it
+    plan = plan_for(winter_prices(), {DAY: 2.0}, solar_charging=True)
+    assert len(charges(plan)) == 14
 
 
 def test_fill_respects_auto_charge_and_strategy():
@@ -225,7 +259,7 @@ def _decide(plan, s, soc, now, last=Action.IDLE):
             safety=OK,
             now=now,
             soc=soc,
-            current_buy=0.312,
+            current_buy=0.30,
             last_action=last,
         )
     )
@@ -250,12 +284,18 @@ def test_decision_stops_at_lowered_target():
 
 def test_stored_settings_without_solar_keys_keep_feature_off():
     old = Settings().to_dict()
-    for key in ("solar_charging", "solar_daytime_use_kwh", "solar_min_charge_soc"):
+    for key in (
+        "solar_charging",
+        "solar_daytime_use_kwh",
+        "solar_min_charge_soc",
+        "solar_fill_min_margin",
+    ):
         old.pop(key)
     restored = Settings.from_dict(old)
     assert restored.solar_charging is False
     assert restored.solar_daytime_use_kwh == 6.0
     assert restored.solar_min_charge_soc == 30.0
+    assert restored.solar_fill_min_margin == 0.02
 
 
 def test_validation_ignores_solar_minimum_while_feature_is_off():
