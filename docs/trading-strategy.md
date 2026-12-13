@@ -38,6 +38,11 @@ engine.
      10000 W at ≤ −€0.05 and 12000 W at ≤ −€0.10.
    - Selling uses `−sell_power_w` (−5000 W).
    - Both are clamped to the installation limits.
+   - A charge setpoint is a target for net grid power: the house takes its share first.
+     For planning, a charge quarter puts `(charge setpoint − charge_house_load_w) × 0.25 h
+     × efficiency` into the battery (`charge_house_load_w`, default 1000 W). This sets how
+     many quarters are needed to reach a charge target or cover a sale, and the SoC
+     forecast. The setpoint written to Victron does not change.
 
 Every quarter records **why** it was chosen and why candidates were rejected (for example
 `margin_too_low`, `better_for_self_use`, `blocked_window`). The card shows these reasons

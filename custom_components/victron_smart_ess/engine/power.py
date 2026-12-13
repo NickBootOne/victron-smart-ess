@@ -28,6 +28,15 @@ def charge_setpoint(price: float | None, settings: Settings, limits: Installatio
     return _cap(int(power), limits.max_charge_power_w, limits.max_grid_import_w)
 
 
+def battery_charge_w(price: float | None, settings: Settings, limits: InstallationLimits) -> int:
+    """Expected battery charge power: the charge setpoint minus the household use.
+
+    The grid setpoint is a target for net grid power, so the house takes its share first.
+    Used for planning (energy per quarter, SoC forecast) only, never as a setpoint.
+    """
+    return max(charge_setpoint(price, settings, limits) - settings.charge_house_load_w, 0)
+
+
 def sell_setpoint(settings: Settings, limits: InstallationLimits) -> int:
     """Export setpoint (negative) for selling."""
     power = _cap(int(settings.sell_power_w), limits.max_discharge_power_w, limits.max_grid_export_w)

@@ -4,6 +4,26 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.13
+
+### Summary
+EN: Planning now counts on household use while charging, so the battery really reaches its charge target at night.
+NL: De planning houdt nu rekening met huisverbruik tijdens laden, zodat de accu 's nachts echt het laaddoel haalt.
+
+### Highlights
+- 🏠 While charging, the house uses part of the charge setpoint first. The plan now counts on that (1 kW by default) and plans enough cheap quarters.
+- 🎯 With little sun the battery reaches its charge target in the cheap night, instead of falling a few percent short and topping up during the day.
+- 📈 The SoC forecast in the chart is more realistic while charging.
+
+### Added
+- Setting "Household use while charging" on the card (Power group), default 1000 W.
+
+### Changed
+- A planned charge quarter counts on (charge setpoint − household use) going into the battery. The setpoint written to Victron does not change.
+
+### Upgrade notes
+- Check "Household use while charging" (Settings → Power on the card) and set it to your usual use at night.
+
 ## 2026.12.12
 
 ### Summary

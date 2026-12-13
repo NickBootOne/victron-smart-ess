@@ -110,6 +110,7 @@ class Settings:
     # Power (grid setpoints in W, positive = import)
     normal_setpoint_w: int = -30
     charge_power_w: int = 8000
+    charge_house_load_w: int = 1000  # household use taken from the charge setpoint
     sell_power_w: int = 5000  # magnitude; setpoint becomes negative
     charge_power_tiers: list[PowerTier] = field(
         default_factory=lambda: [PowerTier(-0.05, 10000), PowerTier(-0.10, 12000)]
@@ -231,6 +232,7 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "solar_fill_min_margin": (0.0, 1.0),
     "normal_setpoint_w": (-10000, 10000),
     "charge_power_w": (0, 100000),
+    "charge_house_load_w": (0, 50000),
     "sell_power_w": (0, 100000),
     "force_max_minutes": (5, 1440),
     "max_sensor_age_s": (30, 3600),
