@@ -24,7 +24,10 @@ Algorithm (per calendar day, or one rolling 24 h window):
    cheapest quarters needed to reach the day's target are added when charging is not
    more expensive than buying later (self-use value); on a sunny day self-use charging
    stops at a lower SoC so the solar surplus has room.
-6. Apply manual quarter overrides.
+6. Charge until full (optional, see ``engine/full_charge.py``): the first day that can
+   still charge aims at 100 % plus some quarters for the last phase, under the same price
+   rule as step 5.
+7. Apply manual quarter overrides.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from statistics import fmean
 
+from .full_charge import TAPER_QUARTERS
 from .models import Action, DaySummary, Plan, PlanSlot, PriceSlot
 from .power import battery_charge_w, charge_setpoint, sell_setpoint
 from .settings import Horizon, InstallationLimits, Settings, Strategy
@@ -62,6 +66,8 @@ class PlanInput:
     soc: float | None = None
     # Expected solar yield per local date (kWh); None = configured but unknown or stale.
     solar_kwh: dict[date, float | None] = field(default_factory=dict)
+    # Charge until the BMS reports a full battery (once), instead of to max_charge_soc.
+    charge_until_full: bool = False
 
 
 # Charges with these reasons are not limited by the solar charge target: they pay off on
@@ -235,7 +241,11 @@ def build_plan(inp: PlanInput) -> Plan:
     if limits.battery_capacity_kwh > 0:
         trade_cap = (
             limits.battery_capacity_kwh
-            * max(settings.max_charge_soc - settings.min_sell_soc, 0)
+            * max(
+                (100.0 if inp.charge_until_full else settings.max_charge_soc)
+                - settings.min_sell_soc,
+                0,
+            )
             / 100
             * max(len(groups), 1)
         )
@@ -283,30 +293,44 @@ def build_plan(inp: PlanInput) -> Plan:
 
     # ------------------------------------------------ solar charge target
     targets: dict[date, ChargeTarget] = {}
+    can_fill = (
+        strategy in RANKED_CHARGE_STRATEGIES
+        and settings.auto_charge
+        and limits.battery_capacity_kwh > 0
+    )
+
+    def fill(day: date, target_soc: float, extra_quarters: int = 0) -> bool:
+        start_soc = inp.soc if day == today and inp.soc is not None else 0.0
+        return _fill_to_target(
+            [s for s in slots if s.start.astimezone(tz).date() == day],
+            limits.battery_capacity_kwh * (target_soc - start_soc) / 100,
+            extra_quarters=extra_quarters,
+            is_blocked=lambda s: blocked(s, Action.CHARGE),
+            self_use_value=self_use_value,
+            settings=settings,
+            limits=limits,
+        )
+
+    # Days on which charging continues until full. Tomorrow only when today is not enough:
+    # the switch turns itself off once the battery is full.
+    full_days: set[date] = set()
+    if inp.charge_until_full:
+        for day in (today, tomorrow):
+            full_days.add(day)
+            if can_fill and fill(day, 100.0, TAPER_QUARTERS):
+                break
+
     if settings.solar_charging:
         targets = {
             d: charge_target(inp.solar_kwh.get(d), settings, limits) for d in (today, tomorrow)
         }
         if any(t.reason == "solar_unknown" for t in targets.values()):
             notes.append("solar_forecast_unavailable")
-        if (
-            strategy in RANKED_CHARGE_STRATEGIES
-            and settings.auto_charge
-            and limits.battery_capacity_kwh > 0
-        ):
+        if can_fill:
             for day, fill_target in targets.items():
-                if fill_target.reason == "solar_unknown":
+                if day in full_days or fill_target.reason == "solar_unknown":
                     continue  # unknown forecast: keep the normal, price-only plan
-                start_soc = inp.soc if day == today and inp.soc is not None else 0.0
-                need = limits.battery_capacity_kwh * (fill_target.soc - start_soc) / 100
-                _fill_to_target(
-                    [s for s in slots if s.start.astimezone(tz).date() == day],
-                    need,
-                    is_blocked=lambda s: blocked(s, Action.CHARGE),
-                    self_use_value=self_use_value,
-                    settings=settings,
-                    limits=limits,
-                )
+                fill(day, fill_target.soc)
 
     # ------------------------------------------------- absolute cheap price
     if strategy is not Strategy.MANUAL:
@@ -341,6 +365,13 @@ def build_plan(inp: PlanInput) -> Plan:
         elif override in ("idle", "block"):
             target.action = Action.IDLE
             target.rejected.append("manual_block")
+
+    for day in full_days:
+        if any(
+            s.action is Action.CHARGE and not s.past and s.start.astimezone(tz).date() == day
+            for s in slots
+        ):
+            targets[day] = ChargeTarget(100.0, "until_full", inp.solar_kwh.get(day))
 
     for slot in slots:
         day_target = targets.get(slot.start.astimezone(tz).date())
@@ -390,7 +421,9 @@ def build_plan(inp: PlanInput) -> Plan:
         slots=slots,
         days=days,
         tomorrow_available=tomorrow_available,
-        soc_forecast=_soc_forecast(slots, inp.soc, settings, limits, now),
+        soc_forecast=_soc_forecast(
+            slots, inp.soc, settings, limits, now, until_full=inp.charge_until_full
+        ),
         notes=notes,
     )
 
@@ -399,12 +432,16 @@ def _fill_to_target(
     day_slots: list[PlanSlot],
     need_kwh: float,
     *,
+    extra_quarters: int = 0,
     is_blocked: Callable[[PlanSlot], bool],
     self_use_value: Callable[[datetime], float | None],
     settings: Settings,
     limits: InstallationLimits,
-) -> None:
+) -> bool:
     """Add the cheapest quarters needed to bring the battery up to the day's target.
+
+    ``extra_quarters`` are planned on top, for the last phase of charging until full.
+    Returns whether the target (and the extra quarters) fit in the day.
 
     A quarter is only added when charging saves at least ``solar_fill_min_margin`` per kWh
     compared with buying the energy later (expected future buy price), after efficiency
@@ -419,14 +456,17 @@ def _fill_to_target(
         if not s.past and s.buy is not None and s.action is not Action.SELL and not is_blocked(s)
     ]
     for slot in sorted(pool, key=lambda s: (s.buy, s.start)):
-        if need_kwh <= 0:
-            break
+        if need_kwh <= 0 and extra_quarters <= 0:
+            return True
         assert slot.buy is not None
         energy = battery_charge_w(slot.buy, settings, limits) * QUARTER_H / 1000 * eff
         if energy <= 0:
             break
         if slot.action is Action.CHARGE:
-            need_kwh -= energy
+            if need_kwh > 0:
+                need_kwh -= energy
+            else:
+                extra_quarters -= 1
             continue
         suv = self_use_value(slot.end)
         if suv is None:
@@ -437,7 +477,11 @@ def _fill_to_target(
         slot.action = Action.CHARGE
         slot.rejected = [r for r in slot.rejected if r not in ("margin_too_low", "no_future_value")]
         slot.reasons.append("charge_target_fill")
-        need_kwh -= energy
+        if need_kwh > 0:
+            need_kwh -= energy
+        else:
+            extra_quarters -= 1
+    return need_kwh <= 0 and extra_quarters <= 0
 
 
 def _replacement_costs(
@@ -555,12 +599,15 @@ def _soc_forecast(
     settings: Settings,
     limits: InstallationLimits,
     now: datetime,
+    *,
+    until_full: bool = False,
 ) -> list[tuple[datetime, float]] | None:
     """Rough SoC prediction from planned actions only (ignores PV).
 
     A charge quarter adds the charge setpoint minus the expected household use
-    (``charge_house_load_w``); a sell quarter uses the sell setpoint. Labelled as a
-    forecast in the UI.
+    (``charge_house_load_w``); a sell quarter uses the sell setpoint. With ``until_full``
+    the first charge goes to 100 %, after that the normal limits apply again. Labelled as
+    a forecast in the UI.
     """
     if soc is None or limits.battery_capacity_kwh <= 0:
         return None
@@ -574,10 +621,13 @@ def _soc_forecast(
         limit = (
             slot.charge_limit_soc if slot.charge_limit_soc is not None else settings.max_charge_soc
         )
+        if until_full:
+            limit = 100.0
         if slot.action is Action.CHARGE and level < limit:
             charge_w = max(slot.power_w - settings.charge_house_load_w, 0)
             level += charge_w * QUARTER_H / 1000 * eff_one_way / capacity * 100
             level = min(level, limit)
+            until_full = until_full and level < 100
         elif slot.action is Action.SELL and level > settings.min_sell_soc:
             level -= abs(slot.power_w) * QUARTER_H / 1000 / eff_one_way / capacity * 100
             level = max(level, settings.min_sell_soc)

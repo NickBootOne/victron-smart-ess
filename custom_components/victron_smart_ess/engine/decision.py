@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from ..safety.checks import SafetyResult
+from .full_charge import FullChargeStatus
 from .models import Action, Plan
 from .power import charge_setpoint, clamp_setpoint, sell_setpoint
 from .settings import ControlMode, InstallationLimits, Settings
@@ -27,6 +28,7 @@ class DecisionInput:
     current_buy: float | None = None
     last_action: Action = Action.IDLE
     force_until: datetime | None = None
+    full_charge: FullChargeStatus = FullChargeStatus.OFF
 
 
 @dataclass(slots=True)
@@ -66,6 +68,13 @@ def may_charge(inp: DecisionInput, stop_soc: float, restart_soc: float) -> tuple
     soc = charge_soc(inp)
     if soc is None:
         return False, "soc_unknown"
+    if inp.full_charge.replaces_soc_limit:
+        # Charge until full: the BMS decides when to stop, not the reported SoC.
+        if inp.full_charge is FullChargeStatus.FULL:
+            return False, "battery_full"
+        if inp.full_charge is FullChargeStatus.BMS_BLOCKED:
+            return False, "bms_charge_blocked"
+        return True, ""
     if soc >= stop_soc:
         return False, "max_soc_reached"
     if inp.last_action is Action.CHARGE or soc < restart_soc:
@@ -122,7 +131,10 @@ def decide(inp: DecisionInput) -> Decision:
         if mode is ControlMode.FORCE_CHARGE:
             ok, why = may_charge(inp, settings.max_charge_soc, 101)
             if not ok:
-                return _idle(inp, why, "victron_ess", planned_action=planned, end_force=True)
+                # The BMS may allow charging again (e.g. warmer cells): keep waiting until
+                # the forced action expires.
+                end = why != "bms_charge_blocked"
+                return _idle(inp, why, "victron_ess", planned_action=planned, end_force=end)
             target = charge_setpoint(inp.current_buy, settings, limits)
             return Decision(Action.CHARGE, target, "force_charge", "manual", planned_action=planned)
         ok, why = may_sell(inp, settings.min_sell_soc, -1)

@@ -4,6 +4,29 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.15
+
+### Summary
+EN: New switch: let the planned charge quarters charge the battery until it is completely full, once.
+NL: Nieuwe schakelaar: laat de geplande laadkwartieren de accu eenmalig laden tot hij echt vol is.
+
+### Highlights
+- 🔋 New switch "Charge until completely full". The planned (cheap) quarters no longer stop at your maximum SoC, but continue until the BMS allows no more charging (0 A).
+- 🔁 When the battery is full, the switch turns itself off. The next charge stops at your normal maximum again.
+- ⚡ Want it right away? Combine the switch with force charge.
+
+### Added
+- Switch "Charge until completely full" on the card and as an entity. It needs the sensor with the maximum charge current your BMS allows.
+- Optional notification when the battery is completely full.
+- The BMS charge current limit accepts several sensors, for installations with more than one battery.
+
+### Safety
+- 0 A only counts as full at a high SoC, while charging, and when it lasts 2 minutes. At a lower SoC the card says that the BMS blocks charging.
+- If the BMS sensor is unavailable or outdated, charging stops at your normal maximum SoC.
+
+### Upgrade notes
+- To use the new switch, check that "BMS charge current limit (CCL)" is selected: Settings → Devices & services → Victron Smart ESS → Configure.
+
 ## 2026.12.14
 
 ### Summary

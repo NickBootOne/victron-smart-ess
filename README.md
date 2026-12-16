@@ -11,7 +11,7 @@
 
 *Intelligent energy management for Home Assistant.* Charge and discharge a **Victron ESS** battery
 based on dynamic energy prices, entirely from the Home Assistant UI: no YAML, template sensors,
-scripts or extra cards. Current version: **2026.12.14**.
+scripts or extra cards. Current version: **2026.12.15**.
 
 > [!IMPORTANT]
 > Every new installation starts in **simulation mode**. The plan and decisions are calculated and
@@ -64,6 +64,8 @@ Assistant logo.
 - **Solar-aware charging** (optional): with a daily solar forecast (for example Forecast.Solar or
   Solcast) the battery is charged fuller from the grid on dark days and leaves room for the sun on
   sunny days. See [docs/trading-strategy.md](docs/trading-strategy.md#solar-aware-charging).
+- **Charge until completely full** (optional switch): the planned charge quarters continue once
+  until the BMS allows no more charge current (0 A), then the switch turns itself off.
 - **Control modes**: auto, normal ESS, force charge, force sell (time-limited) and off. Automatic
   charging and automatic selling can be switched off separately.
 - **Every decision is explained**: the card and entities show why a quarter was chosen or rejected.
@@ -134,7 +136,7 @@ See [docs/victron-control.md](docs/victron-control.md).
 | Sensor | Current action, decision reason, responsible controller, current buy/sell price, next charge, next sell, expected margin today, target grid setpoint, planning, safety status, available battery energy, price data status |
 | Binary sensor | Safety problem, active control, tomorrow's prices available |
 | Number | Charge/sell quarters per day, absolute cheap charge price, minimum trading margin, round-trip efficiency, battery wear cost, maximum charge SoC, restart charging SoC, minimum sell SoC, restart selling SoC, charge setpoint, sell power, normal grid setpoint |
-| Switch | Market trading, automatic charging, automatic selling, simulation mode |
+| Switch | Market trading, automatic charging, automatic selling, solar-aware charging, charge until completely full, simulation mode |
 | Select | Control mode, trading strategy |
 | Button | Recalculate, reset settings to defaults, clear manual quarter overrides |
 

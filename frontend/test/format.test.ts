@@ -85,6 +85,15 @@ describe("translations", () => {
     }
   });
 
+  it("every charge-until-full status from the engine has a text", () => {
+    for (const lang of ["en", "nl"] as const) {
+      for (const key of ["full.setup", "full.active", "full.unavailable", "full.bms_blocked", "full.full", "full.last", "control.charge_until_full", "solar.until_full"]) {
+        expect(STRINGS[lang][key]).toBeTruthy();
+      }
+      for (const c of ["battery_full", "bms_charge_blocked"]) expect(CODES[lang][c]).toBeTruthy();
+    }
+  });
+
   it("solar settings are in the settings form", () => {
     const keys = SETTINGS.map((s) => s.key);
     expect(keys).toEqual(expect.arrayContaining(["solar_charging", "solar_daytime_use_kwh", "solar_min_charge_soc", "solar_fill_min_margin", "charge_house_load_w"]));

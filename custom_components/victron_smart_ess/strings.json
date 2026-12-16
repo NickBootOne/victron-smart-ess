@@ -91,7 +91,7 @@
           "grid_import_energy": "Optional · read · `sensor`, kWh (total increasing). Without it there is no import energy/cost history.",
           "grid_export_energy": "Optional · read · `sensor`, kWh (total increasing). Without it there is no feed-in/revenue history.",
           "battery_soc_individual": "Optional · read · `sensor`, %. For parallel batteries: charging uses the HIGHEST, selling the LOWEST individual SoC. If one becomes unavailable, trading is blocked.",
-          "charge_current_limit": "Optional · read · `sensor`, A. Shown as active BMS limit (with battery voltage). The BMS always stays in charge.",
+          "charge_current_limit": "Optional · read · `sensor`, A. Maximum charge current the BMS allows; 0 A means the battery is full. Needed for the switch 'Charge until completely full'. With several batteries, select the sensor of each battery. The BMS always stays in charge.",
           "discharge_current_limit": "Optional · read · `sensor`, A. Shown as active BMS limit.",
           "battery_voltage": "Optional · read · `sensor`, V. Converts CCL/DCL into watts for display.",
           "battery_temperature": "Optional · read · `sensor`, °C. Outside the configured range, trading is blocked."
@@ -224,7 +224,7 @@
           "grid_import_energy": "Optional · read · `sensor`, kWh (total increasing). Without it there is no import energy/cost history.",
           "grid_export_energy": "Optional · read · `sensor`, kWh (total increasing). Without it there is no feed-in/revenue history.",
           "battery_soc_individual": "Optional · read · `sensor`, %. For parallel batteries: charging uses the HIGHEST, selling the LOWEST individual SoC. If one becomes unavailable, trading is blocked.",
-          "charge_current_limit": "Optional · read · `sensor`, A. Shown as active BMS limit (with battery voltage). The BMS always stays in charge.",
+          "charge_current_limit": "Optional · read · `sensor`, A. Maximum charge current the BMS allows; 0 A means the battery is full. Needed for the switch 'Charge until completely full'. With several batteries, select the sensor of each battery. The BMS always stays in charge.",
           "discharge_current_limit": "Optional · read · `sensor`, A. Shown as active BMS limit.",
           "battery_voltage": "Optional · read · `sensor`, V. Converts CCL/DCL into watts for display.",
           "battery_temperature": "Optional · read · `sensor`, °C. Outside the configured range, trading is blocked."
@@ -391,6 +391,9 @@
       },
       "solar_charging": {
         "name": "Solar-aware charging"
+      },
+      "charge_until_full": {
+        "name": "Charge until completely full"
       }
     },
     "select": {

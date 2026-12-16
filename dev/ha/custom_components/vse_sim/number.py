@@ -24,6 +24,7 @@ async def async_setup_platform(
             MaxFeedIn(sim),
             SolarForecastInput(sim, "today"),
             SolarForecastInput(sim, "tomorrow"),
+            SocInput(sim),
         ]
     )
 
@@ -99,4 +100,25 @@ class SolarForecastInput(SimEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         setattr(self.sim, self._attr, value)
+        self.async_write_ha_state()
+
+
+class SocInput(SimEntity, NumberEntity):
+    """Set the simulated SoC, for example to test the last phase of charging."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 0.1
+
+    def __init__(self, sim: Sim) -> None:
+        super().__init__(sim, "number", "soc", "Set battery SoC")
+
+    @property
+    def native_value(self) -> float:
+        return round(self.sim.soc, 1)
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.sim.soc = value
         self.async_write_ha_state()

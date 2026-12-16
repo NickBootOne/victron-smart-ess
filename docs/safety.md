@@ -31,6 +31,9 @@ and the result has one of three levels:
 - New entries start in **simulation**.
 - Simulation cannot be switched off until the installation limits are confirmed.
 - Force modes stop after 120 minutes, or when the SoC limit is reached.
+- "Charge until completely full" only ignores the SoC limit while the BMS charge current
+  limit is known and recent. It stops when the BMS allows no more charging (0 A) and then
+  switches itself off.
 - On unload or reload, the normal setpoint is restored if the integration was controlling.
 - Repairs issues are created for persistent problems. Notifications are optional and
   configurable per event.

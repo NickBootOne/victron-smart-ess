@@ -28,6 +28,7 @@ RAM_TIMEOUT_S = 60
 CAPACITY_KWH = 32.0
 MAX_BATTERY_W = 15000.0
 MIN_SOC, MAX_SOC = 10.0, 100.0
+ABSORB_KWH = 0.4  # short last phase, to keep tests quick
 
 
 @dataclass
@@ -48,6 +49,9 @@ class Sim:
     # Daily solar forecast (like Forecast.Solar), adjustable to test dark and sunny days
     solar_today_kwh: float = 4.0
     solar_tomorrow_kwh: float = 18.0
+    # Charge still accepted after the SoC reads 100 %, like many real batteries
+    absorb_kwh: float = 0.0
+    ccl_a: float = 315.0
     listeners: list[Callable[[], None]] = field(default_factory=list)
 
     def target_grid_w(self) -> float:
@@ -64,10 +68,16 @@ class Sim:
             self.setpoint_ram, self.setpoint_ram_at = None, None
         battery = self.target_grid_w() - self.load_w + self.pv_w  # + = charging
         battery = max(-MAX_BATTERY_W, min(MAX_BATTERY_W, battery))
-        if (battery > 0 and self.soc >= MAX_SOC) or (battery < 0 and self.soc <= MIN_SOC):
+        if (battery > 0 and self.ccl_a <= 0) or (battery < 0 and self.soc <= MIN_SOC):
             battery = 0.0
         self.soc = max(0.0, min(100.0, self.soc + battery * seconds / 3600 / (CAPACITY_KWH * 10)))
         self.battery_w = battery
+        # Last phase: at 100 % the BMS lowers the charge current limit to 0 A
+        if self.soc >= MAX_SOC:
+            self.absorb_kwh += max(battery, 0) * seconds / 3600 / 1000
+            self.ccl_a = max(0.0, round(100 * (1 - self.absorb_kwh / ABSORB_KWH)))
+        elif self.soc < 99:
+            self.absorb_kwh, self.ccl_a = 0.0, 315.0
         self.grid_w = self.load_w - self.pv_w + battery
         for listener in list(self.listeners):
             listener()

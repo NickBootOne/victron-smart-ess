@@ -112,8 +112,8 @@ ROLE_TEXT = {
     "charge_current_limit": (
         "BMS charge current limit (CCL)",
         "BMS laadstroomlimiet (CCL)",
-        "Optional · read · `sensor`, A. Shown as active BMS limit (with battery voltage). The BMS always stays in charge.",
-        "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet (met accuspanning). De BMS blijft altijd leidend.",
+        "Optional · read · `sensor`, A. Maximum charge current the BMS allows; 0 A means the battery is full. Needed for the switch 'Charge until completely full'. With several batteries, select the sensor of each battery. The BMS always stays in charge.",
+        "Optioneel · lezen · `sensor`, A. Maximale laadstroom die de BMS toelaat; 0 A betekent dat de accu vol is. Nodig voor de schakelaar 'Laden tot echt vol'. Kies bij meerdere accu's de sensor van iedere accu. De BMS blijft altijd leidend.",
     ),
     "discharge_current_limit": (
         "BMS discharge current limit (DCL)",
@@ -208,6 +208,7 @@ ENTITY_NAMES: dict[str, dict[str, tuple]] = {
         "auto_charge": ("Automatic charging", "Automatisch laden", None),
         "simulation": ("Simulation mode", "Simulatiemodus", None),
         "solar_charging": ("Solar-aware charging", "Laden op zonneverwachting", None),
+        "charge_until_full": ("Charge until completely full", "Laden tot echt vol", None),
     },
     "select": {
         "control_mode": ("Control mode", "Bedrijfsmodus", "control_mode"),

@@ -25,7 +25,13 @@ MEASUREMENTS = (
         SensorDeviceClass.TEMPERATURE,
         lambda s: 18.5,
     ),
-    ("charge_current_limit", "Charge current limit", "A", SensorDeviceClass.CURRENT, lambda s: 315),
+    (
+        "charge_current_limit",
+        "Charge current limit",
+        "A",
+        SensorDeviceClass.CURRENT,
+        lambda s: s.ccl_a,
+    ),
     (
         "discharge_current_limit",
         "Discharge current limit",

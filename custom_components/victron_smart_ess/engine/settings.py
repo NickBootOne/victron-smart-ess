@@ -53,6 +53,7 @@ NOTIFICATION_EVENTS: tuple[str, ...] = (
     "sell_stop",
     "negative_price",
     "max_soc_reached",
+    "battery_full",
     "min_sell_soc_reached",
     "sensor_unavailable",
     "communication_error",
@@ -107,6 +108,9 @@ class Settings:
     solar_daytime_use_kwh: float = 6.0  # household use while the sun shines
     solar_min_charge_soc: float = 30.0  # lowest grid charge target on a sunny day
     solar_fill_min_margin: float = 0.02  # EUR/kWh gain a charge target quarter must bring
+    # One-time: charge quarters continue until the BMS allows no more current, then the
+    # switch turns itself off (engine/full_charge.py)
+    charge_until_full: bool = False
     # Power (grid setpoints in W, positive = import)
     normal_setpoint_w: int = -30
     charge_power_w: int = 8000
