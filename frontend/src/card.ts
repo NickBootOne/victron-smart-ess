@@ -253,6 +253,7 @@ export class VictronSmartEssCard extends LitElement {
     const essMode = this._entityText(d, "ess_mode");
     if (essMode) limits.unshift([this.tr("label.ess_mode"), essMode]);
     const margin = d.plan?.days?.[0]?.expected_margin_eur;
+    const fullCharge = this._fullChargeNote(d);
     const admin = !!this.hass?.user?.is_admin;
     const safetyStatus = d.safety?.status ?? "ok";
     const dash = html`<span class="muted">–</span>`;
@@ -335,16 +336,26 @@ export class VictronSmartEssCard extends LitElement {
           )}
         </div>
         <div class="switches">
-          ${["market_trading", "auto_charge", "auto_sell", "simulation"].map(
+          ${["market_trading", "auto_charge", "auto_sell", "charge_until_full", "simulation"].map(
             (key) => html`<label class="switch-row">
               <span>${this.tr(`control.${key}`)}</span>
-              <input type="checkbox" class="switch" role="switch" .checked=${!!s[key]} ?disabled=${!admin}
+              <input type="checkbox" class="switch" role="switch" .checked=${!!s[key]} ?disabled=${!admin || (key === "charge_until_full" && !s[key] && !d.full_charge?.available)}
                 @change=${(e: Event) => this._ws("update_settings", { changes: { [key]: (e.target as HTMLInputElement).checked } })} />
             </label>`,
           )}
         </div>
+        ${fullCharge ? html`<div class="muted small">${fullCharge}</div>` : nothing}
       </section>
     `;
+  }
+
+  /** Explains the "charge until full" switch; the status comes from the engine. */
+  private _fullChargeNote(d: Snapshot): string | null {
+    const full = d.full_charge;
+    if (!full) return null;
+    if (!full.available) return this.tr("full.setup");
+    if (full.status !== "off") return this.tr(`full.${full.status}`);
+    return full.last_full ? this.tr("full.last").replace("{time}", fmtDateTime(full.last_full, this.loc)) : null;
   }
 
   // --------------------------------------------------------------- planning
@@ -432,7 +443,7 @@ export class VictronSmartEssCard extends LitElement {
               ${this._metric(this.tr("label.sell_time"), fmtQuarters(summary.sell_quarters, this.loc), "sell")}
               ${this._metric(this.tr("label.margin_plan"), fmtEuro(summary.expected_margin_eur, this.loc))}
               ${summary.charge_target_soc != null
-                ? html`${this._metric(this.tr("label.expected_solar"), fmtNumber(summary.expected_solar_kwh, 1, "kWh", this.loc))}
+                ? html`${summary.expected_solar_kwh != null ? this._metric(this.tr("label.expected_solar"), fmtNumber(summary.expected_solar_kwh, 1, "kWh", this.loc)) : nothing}
                   ${this._metric(this.tr("label.charge_target"), fmtNumber(summary.charge_target_soc, 0, "%", this.loc))}`
                 : nothing}
             </div>

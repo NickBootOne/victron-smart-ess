@@ -407,3 +407,80 @@ async def test_solar_forecast_sets_daily_charge_target(hass: HomeAssistant, free
     )
     await hass.async_block_till_done()
     assert hass.states.get(switch).state == "on"
+
+
+CCL = "sensor.bms_max_charge_current"
+
+
+async def _setup_with_ccl(hass: HomeAssistant, ccl: str | list[str]) -> MockConfigEntry:
+    data = entry_data()
+    data["entities"]["charge_current_limit"] = ccl
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+@pytest.mark.parametrize("stored", [CCL, [CCL]])  # a single string before 2026.12.15
+async def test_charge_until_full_switches_itself_off(
+    hass: HomeAssistant, freezer, writes, stored
+) -> None:
+    freezer.move_to(NOW)
+    set_states(hass, soc="100")
+    hass.states.async_set(CCL, "20", {"unit_of_measurement": "A"})
+    entry = await _setup_with_ccl(hass, stored)
+    c = entry.runtime_data
+    switch = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, f"{entry.entry_id}_charge_until_full"
+    )
+    assert hass.states.get(switch).state == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    await c.async_set_mode("force_charge")
+    c.settings_manager.update({"simulation": False})
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert c.data.decision.action == "charge"  # 100 %, but the BMS still accepts 20 A
+    assert writes[-1].data["value"] >= 8000
+
+    for _ in range(5):  # 0 A must last 2 minutes
+        freezer.tick(30)
+        set_states(hass, soc="100", ram="8000")
+        hass.states.async_set(CCL, "0", {"unit_of_measurement": "A"}, force_update=True)
+        await c.async_refresh()
+        await hass.async_block_till_done()
+    assert c.settings.charge_until_full is False
+    assert c.settings.control_mode == "auto"
+    assert hass.states.get(switch).state == "off"
+    assert c.snapshot_dict()["full_charge"]["last_full"] is not None
+    assert writes[-1].data["value"] == -30
+    assert c.settings.max_charge_soc == 95.0
+
+
+async def test_stale_charge_current_limit_keeps_the_normal_limit(
+    hass: HomeAssistant, freezer
+) -> None:
+    freezer.move_to(NOW)
+    set_states(hass, soc="96")
+    hass.states.async_set(CCL, "20", {"unit_of_measurement": "A"})
+    entry = await _setup_with_ccl(hass, [CCL])
+    c = entry.runtime_data
+    c.settings_manager.update({"charge_until_full": True})
+    await c.async_refresh()
+    assert c.data.full_charge == "active"
+    freezer.tick(301)
+    set_states(hass, soc="96.1")
+    await c.async_refresh()
+    assert c.data.full_charge == "unavailable"
+    assert c.settings.charge_until_full is True
+
+
+async def test_charge_until_full_needs_the_sensor(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(NOW)
+    set_states(hass)
+    entry = await setup_entry(hass)
+    switch = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, f"{entry.entry_id}_charge_until_full"
+    )
+    assert hass.states.get(switch).state == "unavailable"
+    assert entry.runtime_data.snapshot_dict()["full_charge"]["available"] is False

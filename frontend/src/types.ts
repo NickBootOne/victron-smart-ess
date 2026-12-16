@@ -92,6 +92,8 @@ export interface Snapshot {
   next_charge?: PlanSlot | null;
   next_sell?: PlanSlot | null;
   executed?: Record<string, string>;
+  /** Charge until full: status and whether the BMS charge current limit is configured. */
+  full_charge?: { available: boolean; status: string; last_full: string | null };
 }
 
 export interface CardConfig {

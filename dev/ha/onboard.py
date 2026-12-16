@@ -41,7 +41,7 @@ STEP_DATA: dict[str, Any] = {
     "solar_forecast_tomorrow": "sensor.gx_sim_energy_production_tomorrow",
     "battery_voltage": "sensor.gx_sim_battery_voltage",
     "battery_temperature": "sensor.gx_sim_battery_temperature",
-    "charge_current_limit": "sensor.gx_sim_charge_current_limit",
+    "charge_current_limit": ["sensor.gx_sim_charge_current_limit"],
     "discharge_current_limit": "sensor.gx_sim_discharge_current_limit",
     "battery_capacity_kwh": 32,
     "max_charge_power_w": 12000,

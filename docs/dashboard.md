@@ -31,7 +31,7 @@ view: planning
   - **System:** safety and communication status, and the active limits (grid import and
     export, BMS charge limit, GX feed-in limit; Victron's `-1` is shown as unlimited).
   - **Control:** a mode selector and switches (market trading, auto charge, auto sell,
-    simulation).
+    charge until completely full, simulation).
 - **Planning**
   - Price chart for today, tomorrow or both. It fits the card width. Bars show the buy
     price and are colored by action: charge, sell, idle, blocked, or rejected candidate.

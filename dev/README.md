@@ -31,8 +31,11 @@ wsl python3 dev/ha/onboard.py
 - `onboard.py` (in a second terminal) creates the test user and adds Victron Smart ESS
   with the simulated entities. The generated password is in `~/.vse-ha/credentials.json`.
 - Open the **Victron Smart ESS** dashboard in the sidebar. The *Simulator* view shows the
-  simulated GX: change the SoC by charging, switch DESS on, or watch the RAM setpoint
+  simulated GX: set the SoC, switch DESS on, or watch the RAM setpoint
   clear itself 60 s after the last write, like a real GX.
+
+At 100 % the simulated BMS lowers its charge current limit to 0 A within a few minutes of
+charging, to test charging until completely full.
 
 The simulator model (`dev/ha/custom_components/vse_sim`): house load and solar follow the
 clock, and the battery makes up the difference between them and the grid setpoint. Prices

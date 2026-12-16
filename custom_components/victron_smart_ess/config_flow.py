@@ -275,6 +275,8 @@ class _FlowLogic:
         fields: dict[Any, Any] = {}
         for key in MEASUREMENT_ROLES:
             value = entities.get(key) or suggestions.get(key)
+            if ROLE_BY_KEY[key].multiple and isinstance(value, str):
+                value = [value]  # stored before the role accepted several entities
             fields[vol.Optional(key, description={"suggested_value": value})] = _entity_selector(
                 key
             )

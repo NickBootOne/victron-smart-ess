@@ -20,6 +20,7 @@ SWITCHES = {
     "auto_charge": "auto_charge",
     "simulation": "simulation",
     "solar_charging": "solar_charging",
+    "charge_until_full": "charge_until_full",
 }
 
 
@@ -38,6 +39,12 @@ class SmartEssSwitch(SmartEssEntity, SwitchEntity):
     def __init__(self, coordinator: VictronSmartEssCoordinator, key: str, setting: str) -> None:
         super().__init__(coordinator, key)
         self._setting = setting
+
+    @property
+    def available(self) -> bool:
+        if self._setting == "charge_until_full" and not self.coordinator.charge_limit_configured:
+            return False  # without the BMS limit nobody knows when the battery is full
+        return super().available
 
     @property
     def is_on(self) -> bool:

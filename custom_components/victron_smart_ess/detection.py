@@ -60,9 +60,9 @@ def detect_victron(hass: HomeAssistant, device_id: str | None = None) -> dict[st
         scored = [s for s in scored if s[0] > 0]
         if not scored:
             continue
-        if role.multiple:
+        if role.key == "battery_soc_individual":
             continue  # individual batteries are not guessed
-        suggestions[role.key] = scored[0][1]
+        suggestions[role.key] = [scored[0][1]] if role.multiple else scored[0][1]
     return suggestions
 
 

@@ -91,7 +91,7 @@
           "grid_import_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van ingekochte energie/kosten.",
           "grid_export_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van teruglevering/opbrengsten.",
           "battery_soc_individual": "Optioneel · lezen · `sensor`, %. Voor parallelle accu's: laden gebruikt de HOOGSTE, verkopen de LAAGSTE individuele SoC. Wordt er één onbeschikbaar, dan wordt handelen geblokkeerd.",
-          "charge_current_limit": "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet (met accuspanning). De BMS blijft altijd leidend.",
+          "charge_current_limit": "Optioneel · lezen · `sensor`, A. Maximale laadstroom die de BMS toelaat; 0 A betekent dat de accu vol is. Nodig voor de schakelaar 'Laden tot echt vol'. Kies bij meerdere accu's de sensor van iedere accu. De BMS blijft altijd leidend.",
           "discharge_current_limit": "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet.",
           "battery_voltage": "Optioneel · lezen · `sensor`, V. Rekent CCL/DCL om naar watt voor weergave.",
           "battery_temperature": "Optioneel · lezen · `sensor`, °C. Buiten het ingestelde bereik wordt handelen geblokkeerd."
@@ -224,7 +224,7 @@
           "grid_import_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van ingekochte energie/kosten.",
           "grid_export_energy": "Optioneel · lezen · `sensor`, kWh (oplopend totaal). Zonder deze meter geen historie van teruglevering/opbrengsten.",
           "battery_soc_individual": "Optioneel · lezen · `sensor`, %. Voor parallelle accu's: laden gebruikt de HOOGSTE, verkopen de LAAGSTE individuele SoC. Wordt er één onbeschikbaar, dan wordt handelen geblokkeerd.",
-          "charge_current_limit": "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet (met accuspanning). De BMS blijft altijd leidend.",
+          "charge_current_limit": "Optioneel · lezen · `sensor`, A. Maximale laadstroom die de BMS toelaat; 0 A betekent dat de accu vol is. Nodig voor de schakelaar 'Laden tot echt vol'. Kies bij meerdere accu's de sensor van iedere accu. De BMS blijft altijd leidend.",
           "discharge_current_limit": "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet.",
           "battery_voltage": "Optioneel · lezen · `sensor`, V. Rekent CCL/DCL om naar watt voor weergave.",
           "battery_temperature": "Optioneel · lezen · `sensor`, °C. Buiten het ingestelde bereik wordt handelen geblokkeerd."
@@ -391,6 +391,9 @@
       },
       "solar_charging": {
         "name": "Laden op zonneverwachting"
+      },
+      "charge_until_full": {
+        "name": "Laden tot echt vol"
       }
     },
     "select": {

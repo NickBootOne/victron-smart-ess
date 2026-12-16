@@ -93,6 +93,29 @@ quarter that stops early shows "Stops at" in its details.
 | `solar_min_charge_soc` | 30 % | Lowest grid charge target on a sunny day |
 | `solar_fill_min_margin` | € 0.02/kWh | Minimum gain per kWh for a quarter that charges towards the target |
 
+## Charge until completely full
+
+Some batteries report 100 % while they still accept charge. The BMS shows when the battery
+is really full: the maximum allowed charge current (CCL) drops to 0 A. The switch
+`charge_until_full` uses that signal, once:
+
+- **Switching it on does not start charging.** Charging still happens only in charge
+  quarters (or with force charge, right away).
+- While it is on, charge quarters ignore `max_charge_soc`, `restart_charge_soc` and the
+  lower solar target. They continue, also at 100 %, until every configured CCL sensor
+  reports 0 A for 2 minutes at a SoC of at least 95 %.
+- Then the switch **turns itself off**, so the next charge stops at `max_charge_soc` again.
+  If the charge quarters end earlier, the switch stays on for the next ones.
+- **Planning:** the engine adds the cheapest quarters needed to reach 100 %, plus 4 quarters
+  for the last phase, with the same price rule as the solar target
+  (`solar_fill_min_margin`). Tomorrow is only planned this way when today is not enough. If
+  prices give no reason to charge, nothing is added and the switch stays on.
+- **0 A below 95 %** means that the BMS blocks charging, for example because the cells are
+  too cold. Charging stops (`bms_charge_blocked`) and resumes when the BMS allows it.
+- **Sensor unavailable or older than `max_sensor_age_s`:** the normal SoC limits apply.
+- The integration only reads the limit. Without a configured CCL sensor the switch is
+  unavailable.
+
 ## Strategies
 
 | Strategy | Behaviour |
@@ -105,7 +128,8 @@ quarter that stops early shows "Stops at" in its details.
 
 ## Decision (every 30 s and every quarter)
 
-- **Charging stops** at `max_charge_soc` (95 %). It restarts only below
+- **Charging stops** at `max_charge_soc` (95 %), unless
+  [charge until completely full](#charge-until-completely-full) is on. It restarts only below
   `restart_charge_soc` (90 %). This hysteresis prevents toggling.
 - **Selling stops** at `min_sell_soc` (60 %). It restarts above `restart_sell_soc` (65 %).
 - **Battery choice:** with several batteries, charging uses the highest SoC and selling

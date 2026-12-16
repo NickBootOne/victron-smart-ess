@@ -43,6 +43,7 @@ from .const import (
     VERSION,
 )
 from .engine.decision import Decision, DecisionInput, decide
+from .engine.full_charge import FullChargeStatus, evaluate_full_charge
 from .engine.models import Action, Plan
 from .engine.planner import PlanInput, build_plan, slot_key
 from .engine.settings import ControlMode, InstallationLimits, Settings
@@ -52,7 +53,7 @@ from .providers import merge_sell_prices, parse_prices
 from .providers.solar import parse_solar_kwh
 from .safety.checks import Reading, SafetyInput, SafetyResult, Severity, evaluate
 from .storage.history import HistoryTracker, Sample
-from .storage.settings import SettingsManager
+from .storage.settings import SettingsManager, SettingsValidationError
 from .victron.actuator import SetpointActuator
 from .victron.catalog import ROLES
 
@@ -76,6 +77,7 @@ class Snapshot:
     readings: dict[str, Any]
     prices: dict[str, Any]
     executed: dict[str, str] = field(default_factory=dict)
+    full_charge: FullChargeStatus = FullChargeStatus.OFF
 
 
 def limits_from_entry(entry: ConfigEntry) -> InstallationLimits:
@@ -128,6 +130,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         self._refresh_unsub: CALLBACK_TYPE | None = None
         self._issues: set[str] = set()
         self._shut_down = False
+        self._no_charge_since: datetime | None = None  # BMS allows 0 A since
 
     # ------------------------------------------------------------ lifecycle
     @property
@@ -249,11 +252,34 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             return Reading(None, configured=False)
         return self._reading(self._state(role), now, factors)
 
-    def _individual_soc(self, now: datetime) -> list[Reading]:
-        ids = self.entities.get("battery_soc_individual") or []
+    def _multi_reading(self, role: str, now: datetime) -> list[Reading]:
+        ids = self.entities.get(role) or []
         if isinstance(ids, str):
             ids = [ids]
         return [self._reading(self.hass.states.get(e), now) for e in ids]
+
+    @property
+    def charge_limit_configured(self) -> bool:
+        return bool(self.entities.get("charge_current_limit"))
+
+    def _full_charge(
+        self, now: datetime, soc: Reading, individual: list[Reading]
+    ) -> FullChargeStatus:
+        max_age = self.settings.max_sensor_age_s
+        known_soc = [r.value for r in [soc, *individual] if r.value is not None]
+        state = evaluate_full_charge(
+            enabled=self.settings.charge_until_full,
+            soc=min(known_soc) if soc.known else None,
+            current_limits=[
+                None if r.age_s is None or r.age_s > max_age else r.value
+                for r in self._multi_reading("charge_current_limit", now)
+            ],
+            charging=self.last_action is Action.CHARGE,
+            zero_since=self._no_charge_since,
+            now=now,
+        )
+        self._no_charge_since = state.zero_since
+        return state.status
 
     def _read_prices(self, now: datetime) -> tuple[list[Any], dict[str, Any]]:
         state = self.hass.states.get(self.price_entity)
@@ -324,7 +350,8 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         price_info["count"] = len(slots)
 
         soc = self._role_reading("battery_soc", now)
-        individual = self._individual_soc(now)
+        individual = self._multi_reading("battery_soc_individual", now)
+        full_charge = self._full_charge(now, soc, individual)
         temp = self._role_reading("battery_temperature", now)
         grid = self._role_reading("grid_power", now, POWER_FACTORS)
 
@@ -340,6 +367,8 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                     overrides=self.settings_manager.overrides,
                     soc=soc.value,
                     solar_kwh=self._read_solar(now, now.astimezone(tz).date()),
+                    charge_until_full=full_charge
+                    in (FullChargeStatus.ACTIVE, FullChargeStatus.BMS_BLOCKED),
                 )
             )
         except Exception as err:
@@ -395,6 +424,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 current_buy=price_info["current_buy"],
                 last_action=self.last_action,
                 force_until=force_until,
+                full_charge=full_charge,
             )
         )
 
@@ -411,9 +441,13 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             ControlMode.FORCE_SELL,
         ):
             self.hass.async_create_task(self.async_set_mode(ControlMode.AUTO))
+        if full_charge is FullChargeStatus.FULL:
+            self._finish_full_charge(now)
 
         readings = self._collect_readings(now, soc, individual, temp, grid)
-        await self._notify(previous_action, decision, safety, price_info, soc)
+        await self._notify(
+            previous_action, decision, safety, price_info, soc, full_charge=full_charge
+        )
         self._update_issues(safety, price_info)
         self._record_history(now, tz, readings, price_info, decision)
 
@@ -425,7 +459,17 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             readings=readings,
             prices=price_info,
             executed=dict(self.executed),
+            full_charge=full_charge,
         )
+
+    def _finish_full_charge(self, now: datetime) -> None:
+        """The battery is full: switch off, so the next charge stops at the normal limit."""
+        self._no_charge_since = None
+        self.settings_manager.runtime["last_full_charge"] = now.isoformat()
+        try:
+            self.settings_manager.update({"charge_until_full": False})
+        except SettingsValidationError as err:
+            self.last_error = f"charge_until_full_not_reset: {', '.join(err.errors)}"
 
     async def _actuate(self, decision: Decision, safety: SafetyResult) -> None:
         settings = self.settings
@@ -474,7 +518,10 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         if soc.value is not None and capacity > 0:
             available = round(capacity * soc.value / 100, 2)
         voltage = val("battery_voltage")
-        ccl = val("charge_current_limit")
+        ccl_values = [r.value for r in self._multi_reading("charge_current_limit", now)]
+        ccl_known = [v for v in ccl_values if v is not None]
+        # Batteries in parallel: the limits add up, but only when all of them are known.
+        ccl = sum(ccl_known) if ccl_known and len(ccl_known) == len(ccl_values) else None
         dcl = val("discharge_current_limit")
         dess = self._state("dess_mode")
         ess = self._state("ess_mode")
@@ -547,6 +594,8 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         safety: SafetyResult,
         prices: dict[str, Any],
         soc: Reading,
+        *,
+        full_charge: FullChargeStatus,
     ) -> None:
         s = self.settings
         n = self.notifier
@@ -567,6 +616,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             price=f"{buy:.3f}" if buy is not None else "",
         )
         await n.edge(s, "max_soc_reached", reason == "max_soc_reached", soc=soc.value)
+        await n.edge(s, "battery_full", full_charge is FullChargeStatus.FULL, soc=soc.value)
         await n.edge(s, "min_sell_soc_reached", reason == "min_sell_soc_reached", soc=soc.value)
         codes = safety.codes()
         sensor_codes = [
@@ -696,6 +746,11 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 "next_charge": next_charge.as_dict() if next_charge else None,
                 "next_sell": next_sell.as_dict() if next_sell else None,
                 "executed": data.executed,
+                "full_charge": {
+                    "available": self.charge_limit_configured,
+                    "status": str(data.full_charge),
+                    "last_full": self.settings_manager.runtime.get("last_full_charge"),
+                },
             }
         )
         return base
