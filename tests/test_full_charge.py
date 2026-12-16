@@ -153,7 +153,7 @@ def cheap_night(cheap: float = 0.28) -> list[float]:
     return [cheap] * 24 + [0.36] * 72
 
 
-def plan_for(prices, *, full=True, soc=20.0, solar=None, tomorrow=None, **kw):
+def plan_for(prices, *, full=True, soc=20.0, solar=None, tomorrow=None, overrides=None, **kw):
     kw.setdefault("strategy", Strategy.MAX_SELF_CONSUMPTION)
     # Own ranking off, so only the quarters added for the target count.
     kw.setdefault("charge_quarters", 0)
@@ -169,6 +169,7 @@ def plan_for(prices, *, full=True, soc=20.0, solar=None, tomorrow=None, **kw):
             AMS,
             soc=soc,
             solar_kwh=solar or {},
+            overrides=overrides or {},
             charge_until_full=full,
         )
     )
@@ -210,6 +211,19 @@ def test_tomorrow_only_when_today_is_not_enough():
     moved = plan_for([0.36] * 96, soc=80.0, tomorrow=cheap_night())
     assert charges(moved) == [] and charges(moved, TOMORROW)
     assert moved.days[1].charge_target_reason == "until_full"
+
+
+def test_manual_sell_quarters_do_not_count_as_charging():
+    kw = {"soc": 80.0, "tomorrow": cheap_night()}
+    night = {slot_key(s.start): "sell" for s in day_slots(DAY, cheap_night()) if s.buy == 0.28}
+    first = dict.fromkeys(
+        (slot_key(s.start) for s in charges(plan_for(cheap_night(), **kw))), "sell"
+    )
+    # other cheap quarters today take over
+    assert len(charges(plan_for(cheap_night(), overrides=first, **kw))) == 5 + TAPER_QUARTERS
+    # the whole cheap night sells: tomorrow is needed
+    plan = plan_for(cheap_night(), overrides=night, **kw)
+    assert charges(plan) == [] and charges(plan, TOMORROW)
 
 
 def test_lower_solar_target_is_ignored_once():

@@ -305,7 +305,10 @@ def build_plan(inp: PlanInput) -> Plan:
             [s for s in slots if s.start.astimezone(tz).date() == day],
             limits.battery_capacity_kwh * (target_soc - start_soc) / 100,
             extra_quarters=extra_quarters,
-            is_blocked=lambda s: blocked(s, Action.CHARGE),
+            # A manual sell is applied later, so that quarter cannot supply any charge.
+            is_blocked=lambda s: (
+                blocked(s, Action.CHARGE) or inp.overrides.get(slot_key(s.start)) == "sell"
+            ),
             self_use_value=self_use_value,
             settings=settings,
             limits=limits,
