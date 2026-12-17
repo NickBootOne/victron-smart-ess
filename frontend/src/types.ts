@@ -75,6 +75,8 @@ export interface Snapshot {
     age_s: number | null;
     available: boolean;
   }[];
+  /** Entity IDs of the integration's own sensors by key, for the more-info dialog. */
+  sensors?: Record<string, string>;
   history: { days: Record<string, Record<string, number>>; fields: string[] };
   now?: string;
   decision?: {

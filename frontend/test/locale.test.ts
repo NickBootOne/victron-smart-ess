@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { t } from "../src/localize";
 import { OPTION_HELP, OPTION_LABELS, SETTINGS } from "../src/settings-schema";
-import { fmtDateTime, fmtHour, fmtNumber, fmtPower, fmtPrice, fmtTime, fmtLongDate, fmtPeriodKey, fmtQuarters, labelHours, limitRows, makeLoc } from "../src/format";
+import { fmtDateTime, fmtHour, fmtNumber, fmtPower, fmtPrice, fmtTime, fmtLongDate, fmtPeriodKey, fmtQuarters, labelHours, limitRows, makeLoc, roleEntity } from "../src/format";
 
 const ISO = "2026-12-09T14:30:00+00:00"; // 15:30 in Amsterdam
 const AMS = "Europe/Amsterdam";
@@ -48,21 +48,41 @@ describe("Home Assistant profile formatting", () => {
 
 describe("limitRows", () => {
   const tr = (k: string) => k;
-  it("shows a negative GX feed-in limit as unlimited", () => {
+  it("shows the BMS limits in ampere and hides an unlimited GX feed-in", () => {
     const rows = limitRows(
-      { limits: { max_grid_import_w: 15000, max_grid_export_w: 100 }, readings: { bms_charge_limit_w: 16400, max_feed_in_w: -1 } },
+      {
+        limits: { max_grid_import_w: 15000, max_grid_export_w: 100 },
+        readings: { ccl_a: 315, bms_charge_limit_w: 16400, dcl_a: 200.5, bms_discharge_limit_w: null, max_feed_in_w: -1 },
+      },
       makeLoc({ language: "nl", number_format: "language", time_format: "24" }, "nl", "Europe/Amsterdam"),
       tr,
     );
     expect(rows).toEqual([
       ["limit.import", "15 kW"],
       ["limit.export", "100 W"],
-      ["limit.bms", "16,4 kW"],
-      ["limit.feed_in", "limit.unlimited"],
+      ["limit.charge", "315 A (16,4 kW)", "charge_current_limit"],
+      ["limit.discharge", "200,5 A", "discharge_current_limit"],
+    ]);
+  });
+  it("keeps 0 A and a real GX feed-in limit visible", () => {
+    expect(limitRows({ readings: { ccl_a: 0, bms_charge_limit_w: 0, max_feed_in_w: 0 } }, "en", tr)).toEqual([
+      ["limit.charge", "0 A", "charge_current_limit"],
+      ["limit.feed_in", "0 W", "max_feed_in"],
     ]);
   });
   it("leaves out limits that are not reported", () => {
     expect(limitRows({ limits: {}, readings: { max_feed_in_w: null } }, "en", tr)).toEqual([]);
+  });
+});
+
+describe("roleEntity", () => {
+  const row = (role: string, entity_id: string, state: string | null = "1") => ({ role, entity_id, state });
+  it("opens the entity of a single sensor only", () => {
+    const entities = [row("grid_power", "sensor.grid"), row("ccl", "sensor.a"), row("ccl", "sensor.b"), row("pv", "sensor.gone", null)];
+    expect(roleEntity(entities, "grid_power")).toBe("sensor.grid");
+    expect(roleEntity(entities, "ccl")).toBeUndefined();
+    expect(roleEntity(entities, "pv")).toBeUndefined();
+    expect(roleEntity(undefined, "grid_power")).toBeUndefined();
   });
 });
 

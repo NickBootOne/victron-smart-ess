@@ -4,6 +4,24 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.16
+
+### Summary
+EN: Click a value on the card to see its graph, and see how many amperes your BMS allows.
+NL: Klik op een waarde op de kaart voor de grafiek, en zie hoeveel ampère je BMS toelaat.
+
+### Highlights
+- 📈 Click a value on the Overview tab, such as grid power, state of charge or the buy price, to open the Home Assistant window with its history graph. This also works for every entity on the Diagnostics tab.
+- 🔋 "Allowed charge" and "Allowed discharge" under Active limits show the BMS limits in ampere, with the power in kW when the battery voltage is known.
+
+### Changed
+- The GX feed-in limit only appears when a limit is set. "Unlimited" is no longer shown.
+- A BMS charge limit of 0 A is now shown instead of hidden, so you can see that the battery accepts no more charging.
+- The BMS discharge current limit accepts several sensors, for installations with more than one battery. The card shows the total.
+
+### Upgrade notes
+- Is a value missing? Check that the BMS charge (CCL) and discharge (DCL) current limits are selected: Settings → Devices & services → Victron Smart ESS → Configure.
+
 ## 2026.12.15
 
 ### Summary

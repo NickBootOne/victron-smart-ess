@@ -19,6 +19,7 @@ from homeassistant.core import (
     State,
     callback,
 )
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_track_state_change_event,
@@ -257,6 +258,12 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         if isinstance(ids, str):
             ids = [ids]
         return [self._reading(self.hass.states.get(e), now) for e in ids]
+
+    def _current_limit(self, role: str, now: datetime) -> float | None:
+        """Batteries in parallel: the limits add up, but only when all of them are known."""
+        values = [r.value for r in self._multi_reading(role, now)]
+        known = [v for v in values if v is not None]
+        return sum(known) if known and len(known) == len(values) else None
 
     @property
     def charge_limit_configured(self) -> bool:
@@ -518,11 +525,8 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         if soc.value is not None and capacity > 0:
             available = round(capacity * soc.value / 100, 2)
         voltage = val("battery_voltage")
-        ccl_values = [r.value for r in self._multi_reading("charge_current_limit", now)]
-        ccl_known = [v for v in ccl_values if v is not None]
-        # Batteries in parallel: the limits add up, but only when all of them are known.
-        ccl = sum(ccl_known) if ccl_known and len(ccl_known) == len(ccl_values) else None
-        dcl = val("discharge_current_limit")
+        ccl = self._current_limit("charge_current_limit", now)
+        dcl = self._current_limit("discharge_current_limit", now)
         dess = self._state("dess_mode")
         ess = self._state("ess_mode")
         return {
@@ -725,6 +729,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             "last_error": self.last_error,
             "time_zone": str(dt_util.get_default_time_zone()),
             "entities": self.entity_diagnostics(),
+            "sensors": self._own_sensors(),
             "history": self.history.summary(),
         }
         if data is None:
@@ -754,6 +759,15 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             }
         )
         return base
+
+    def _own_sensors(self) -> dict[str, str]:
+        """Entity IDs of this integration's enabled sensors by key (users can rename them)."""
+        prefix = f"{self.entry.entry_id}_"
+        return {
+            e.unique_id.removeprefix(prefix): e.entity_id
+            for e in er.async_entries_for_config_entry(er.async_get(self.hass), self.entry.entry_id)
+            if e.domain == "sensor" and not e.disabled
+        }
 
     def entity_diagnostics(self) -> list[dict[str, Any]]:
         now = dt_util.utcnow()

@@ -16,6 +16,8 @@ import {
   fmtPeriodKey,
   fmtQuarters,
   limitRows,
+  roleEntity,
+  type LimitRow,
   fmtNumber,
   fmtPower,
   fmtPrice,
@@ -228,8 +230,20 @@ export class VictronSmartEssCard extends LitElement {
   }
 
   // --------------------------------------------------------------- overview
-  private _metric(label: string, value: string | TemplateResult, cls = ""): TemplateResult {
-    return html`<div class="metric ${cls}"><span class="label">${label}</span><span class="value">${value}</span></div>`;
+  /** Open Home Assistant's own dialog (with the history graph) for an entity. */
+  private _moreInfo(entityId: string): void {
+    this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
+  }
+
+  /** Content that opens the more-info dialog; plain content when there is no entity. */
+  private _link(content: unknown, entityId: string | undefined, cls: string): TemplateResult {
+    if (!entityId) return html`<div class=${cls}>${content}</div>`;
+    return html`<button type="button" class="more ${cls}" title=${this.tr("label.more_info")}
+      @click=${() => this._moreInfo(entityId)}>${content}</button>`;
+  }
+
+  private _metric(label: string, value: string | TemplateResult, cls = "", entityId?: string): TemplateResult {
+    return this._link(html`<span class="label">${label}</span><span class="value">${value}</span>`, entityId, `metric ${cls}`);
   }
 
   /** State of a mapped entity as Home Assistant shows it (translated), or null. */
@@ -249,9 +263,12 @@ export class VictronSmartEssCard extends LitElement {
     const commOk = !(d.safety?.issues ?? []).some((i) =>
       ["setpoint_entity_unavailable", "write_failures", "readback_mismatch", "setpoint_not_restored", "soc_stale"].includes(i.code),
     );
-    const limits = limitRows(d, this.loc, (k) => this.tr(k));
+    const own = d.sensors ?? {};
+    const role = (key: string) => roleEntity(d.entities, key);
+    const socCells = d.entities.filter((e) => e.role === "battery_soc_individual");
+    const limits: LimitRow[] = limitRows(d, this.loc, (k) => this.tr(k));
     const essMode = this._entityText(d, "ess_mode");
-    if (essMode) limits.unshift([this.tr("label.ess_mode"), essMode]);
+    if (essMode) limits.unshift([this.tr("label.ess_mode"), essMode, "ess_mode"]);
     const margin = d.plan?.days?.[0]?.expected_margin_eur;
     const fullCharge = this._fullChargeNote(d);
     const admin = !!this.hass?.user?.is_admin;
@@ -267,15 +284,15 @@ export class VictronSmartEssCard extends LitElement {
         <div class="status-reason">${dec ? code(lang, dec.reason) : "–"}</div>
         <div class="status-sub muted">
           ${this.tr("label.controller")}: ${this.tr(`controller.${dec?.controller ?? "victron_ess"}`)} ·
-          ${this.tr("label.setpoint")}: ${fmtPower(dec?.setpoint_w ?? null, this.loc)}
+          ${this._link(html`${this.tr("label.setpoint")}: ${fmtPower(dec?.setpoint_w ?? null, this.loc)}`, own.target_grid_setpoint, "inline")}
           ${dec?.blocked?.length ? html` · ⚠ ${dec.blocked.map((b) => code(lang, b)).join(", ")}` : nothing}
         </div>
       </div>
 
       <div class="soc">
         <div class="soc-head">
-          <span>${this.tr("label.soc")} <b class="soc-pct">${fmtNumber(soc, 0, "%", this.loc)}</b></span>
-          <span class="muted">${fmtNumber(r.available_kwh, 1, "", this.loc)} ${this.tr("label.of")} ${fmtNumber(r.capacity_kwh, 1, "kWh", this.loc)}</span>
+          ${this._link(html`${this.tr("label.soc")} <b class="soc-pct">${fmtNumber(soc, 0, "%", this.loc)}</b>`, role("battery_soc"), "inline")}
+          ${this._link(html`${fmtNumber(r.available_kwh, 1, "", this.loc)} ${this.tr("label.of")} ${fmtNumber(r.capacity_kwh, 1, "kWh", this.loc)}`, own.available_energy, "inline muted")}
         </div>
         <div class="bar"><div class="fill" style="width:${soc ?? 0}%"></div>
           <div class="mark" style="left:${s.min_sell_soc}%" title="min sell"></div>
@@ -284,32 +301,33 @@ export class VictronSmartEssCard extends LitElement {
         </div>
         ${(r.soc_individual ?? []).length
           ? html`<div class="individual">${this.tr("label.individual")}:
-              ${(r.soc_individual as (number | null)[]).map((v, i) => html`<span class="chip">#${i + 1} ${fmtNumber(v, 0, "%", this.loc)}</span>`)}</div>`
+              ${(r.soc_individual as (number | null)[]).map((v, i) => this._link(html`#${i + 1} ${fmtNumber(v, 0, "%", this.loc)}`, socCells[i]?.entity_id, "chip"))}</div>`
           : nothing}
       </div>
 
       <section>
         <h3>${this.tr("section.now")}</h3>
         <div class="grid flow">
-          ${this._metric(this.tr("label.battery_power"), fmtPower(r.battery_power_w, this.loc))}
-          ${this._metric(this.tr("label.grid_power"), fmtPower(r.grid_power_w, this.loc))}
-          ${this._metric(this.tr("label.pv_power"), fmtPower(r.pv_power_w, this.loc))}
-          ${r.ev_power_w !== null && r.ev_power_w !== undefined ? this._metric(this.tr("label.ev_power"), fmtPower(r.ev_power_w, this.loc)) : nothing}
+          ${this._metric(this.tr("label.battery_power"), fmtPower(r.battery_power_w, this.loc), "", role("battery_power"))}
+          ${this._metric(this.tr("label.grid_power"), fmtPower(r.grid_power_w, this.loc), "", role("grid_power"))}
+          ${this._metric(this.tr("label.pv_power"), fmtPower(r.pv_power_w, this.loc), "", role("pv_power"))}
+          ${r.ev_power_w !== null && r.ev_power_w !== undefined ? this._metric(this.tr("label.ev_power"), fmtPower(r.ev_power_w, this.loc), "", role("ev_charger_power")) : nothing}
         </div>
       </section>
 
       <section>
         <h3>${this.tr("section.prices")}</h3>
         <div class="grid flow">
-          ${this._metric(this.tr("label.buy"), fmtPrice(d.prices?.current_buy, this.loc))}
-          ${this._metric(this.tr("label.sell"), fmtPrice(d.prices?.current_sell, this.loc))}
-          ${this._metric(this.tr("label.next_charge"), d.next_charge ? fmtDateTime(d.next_charge.start, this.loc) : dash, "charge")}
-          ${this._metric(this.tr("label.next_sell"), d.next_sell ? fmtDateTime(d.next_sell.start, this.loc) : dash, "sell")}
+          ${this._metric(this.tr("label.buy"), fmtPrice(d.prices?.current_buy, this.loc), "", own.current_buy_price)}
+          ${this._metric(this.tr("label.sell"), fmtPrice(d.prices?.current_sell, this.loc), "", own.current_sell_price)}
+          ${this._metric(this.tr("label.next_charge"), d.next_charge ? fmtDateTime(d.next_charge.start, this.loc) : dash, "charge", own.next_charge)}
+          ${this._metric(this.tr("label.next_sell"), d.next_sell ? fmtDateTime(d.next_sell.start, this.loc) : dash, "sell", own.next_sell)}
         </div>
-        <div class="row-line">
-          <span class="muted">${this.tr("label.margin")}</span>
-          <b>${fmtEuro(margin, this.loc)}</b>
-        </div>
+        ${this._link(
+          html`<span class="muted">${this.tr("label.margin")}</span><b>${fmtEuro(margin, this.loc)}</b>`,
+          own.expected_margin,
+          "row-line",
+        )}
       </section>
 
       <section>
@@ -322,7 +340,9 @@ export class VictronSmartEssCard extends LitElement {
         </div>
         <div class="limits">
           ${limits.length
-            ? limits.map(([label, value]) => html`<div class="row-line"><span class="muted">${label}</span><span>${value}</span></div>`)
+            ? limits.map(([label, value, key]) =>
+                this._link(html`<span class="muted">${label}</span><span>${value}</span>`, key && role(key), "row-line"),
+              )
             : html`<div class="muted small">${this.tr("limit.none")}</div>`}
         </div>
       </section>
@@ -709,10 +729,12 @@ export class VictronSmartEssCard extends LitElement {
         <h3>${this.tr("diag.entities")}</h3>
         <div class="rows">
           ${d.entities.map(
-            (e) => html`<div class="entity ${e.available ? "" : "bad"}">
-              <div class="ename"><span>${human(e.role)}</span><span class="mono muted">${e.entity_id}</span></div>
-              <div class="evalue"><span>${e.state ?? "–"}${e.available && e.unit ? ` ${e.unit}` : ""}</span><span class="muted small">${e.age_s === null ? "–" : `${e.age_s} s`}</span></div>
-            </div>`,
+            (e) => this._link(
+              html`<span class="ename"><span>${human(e.role)}</span><span class="mono muted">${e.entity_id}</span></span>
+              <span class="evalue"><span>${e.state ?? "–"}${e.available && e.unit ? ` ${e.unit}` : ""}</span><span class="muted small">${e.age_s === null ? "–" : `${e.age_s} s`}</span></span>`,
+              e.state === null ? undefined : e.entity_id,
+              `entity ${e.available ? "" : "bad"}`,
+            ),
           )}
         </div>
       </section>
@@ -735,6 +757,12 @@ export class VictronSmartEssCard extends LitElement {
     }
     ha-card { overflow: hidden; }
     .pad { padding: 16px; }
+    /* Resets the button look; stays above the layout classes so that those win. */
+    .more { font: inherit; color: inherit; text-align: left; background: none; border: none; border-radius: 0; padding: 0; margin: 0; }
+    .more.row-line, .more.entity { width: 100%; }
+    .more:hover { opacity: 0.75; }
+    .more:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+    .inline { display: inline; }
     .muted { color: var(--secondary-text-color); }
     .small { font-size: 0.8em; }
     .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px 4px; flex-wrap: wrap; }

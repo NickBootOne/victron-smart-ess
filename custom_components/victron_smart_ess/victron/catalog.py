@@ -194,6 +194,7 @@ ROLES: tuple[EntityRole, ...] = (
         ("sensor",),
         ("A",),
         ("current",),
+        multiple=True,
         example="sensor.battery_discharge_current_limit_dcl",
         feature="bms_limit_display",
         translation_keys=("battery_max_discharge_current",),

@@ -84,27 +84,48 @@ export function fmtEuro(value: number | null | undefined, loc: Loc | string = "e
   return `€ ${num(value, loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** Label, value and, when it is read from an entity, the role of that entity. */
+export type LimitRow = [label: string, value: string, role?: string];
+
 export interface LimitSource {
   limits?: { max_grid_import_w?: number | null; max_grid_export_w?: number | null } | Record<string, any>;
-  readings?: { bms_charge_limit_w?: number | null; max_feed_in_w?: number | null } | Record<string, any>;
+  readings?: Record<string, any>;
+}
+
+const isNumber = (v: unknown): v is number => typeof v === "number" && !Number.isNaN(v);
+
+/**
+ * Entity to open for a role. None when several sensors are added up (their total has no
+ * entity of its own) or when Home Assistant does not know the entity.
+ */
+export function roleEntity(
+  entities: { role: string; entity_id: string; state: string | null }[] | undefined,
+  role: string,
+): string | undefined {
+  const rows = (entities ?? []).filter((e) => e.role === role);
+  return rows.length === 1 && rows[0].state !== null ? rows[0].entity_id : undefined;
 }
 
 /**
- * Label/value rows for the active power limits. Victron uses a negative GX
- * "maximum feed-in" value (normally -1) for "no limit", so that is shown as unlimited.
+ * Label/value/role rows for the active limits. The BMS limits are in ampere, with the power
+ * behind them when the battery voltage is known; 0 A is a real limit and stays visible.
+ * Victron uses a negative GX "maximum feed-in" (normally -1) for "no limit": no row then.
  */
-export function limitRows(d: LimitSource, loc: Loc | string, tr: (key: string) => string): [string, string][] {
-  const rows: [string, string][] = [];
+export function limitRows(d: LimitSource, loc: Loc | string, tr: (key: string) => string): LimitRow[] {
+  const rows: LimitRow[] = [];
   const imp = d.limits?.max_grid_import_w;
   const exp = d.limits?.max_grid_export_w;
-  const bms = d.readings?.bms_charge_limit_w;
   const feed = d.readings?.max_feed_in_w;
   if (imp) rows.push([tr("limit.import"), fmtPower(imp, loc)]);
   if (exp) rows.push([tr("limit.export"), fmtPower(exp, loc)]);
-  if (bms) rows.push([tr("limit.bms"), fmtPower(bms, loc)]);
-  if (typeof feed === "number" && !Number.isNaN(feed)) {
-    rows.push([tr("limit.feed_in"), feed < 0 ? tr("limit.unlimited") : fmtPower(feed, loc)]);
-  }
+  const bms = (key: string, role: string, amps: unknown, watts: unknown) => {
+    if (!isNumber(amps)) return;
+    const power = isNumber(watts) && watts > 0 ? ` (${fmtPower(watts, loc)})` : "";
+    rows.push([tr(key), `${fmtNumber(amps, 1, "A", loc)}${power}`, role]);
+  };
+  bms("limit.charge", "charge_current_limit", d.readings?.ccl_a, d.readings?.bms_charge_limit_w);
+  bms("limit.discharge", "discharge_current_limit", d.readings?.dcl_a, d.readings?.bms_discharge_limit_w);
+  if (isNumber(feed) && feed >= 0) rows.push([tr("limit.feed_in"), fmtPower(feed, loc), "max_feed_in"]);
   return rows;
 }
 
