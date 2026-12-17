@@ -457,6 +457,56 @@ async def test_charge_until_full_switches_itself_off(
     assert c.settings.max_charge_soc == 95.0
 
 
+async def test_snapshot_follows_renamed_sensors(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(NOW)
+    set_states(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Home", data=entry_data(), version=1, minor_version=1
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    reg = er.async_get(hass)
+    old = entry.runtime_data.snapshot_dict()["sensors"]["current_buy_price"]
+    assert reg.async_get(old).unique_id == f"{entry.entry_id}_current_buy_price"
+    reg.async_update_entity(old, new_entity_id="sensor.my_price")
+    await hass.async_block_till_done()
+    sensors = entry.runtime_data.snapshot_dict()["sensors"]
+    assert sensors["current_buy_price"] == "sensor.my_price"
+    assert "simulation" not in sensors  # sensors only
+
+
+@pytest.mark.parametrize("second", ["80", "unavailable"])
+async def test_discharge_current_limits_add_up(hass: HomeAssistant, freezer, second) -> None:
+    freezer.move_to(NOW)
+    set_states(hass)
+    hass.states.async_set("sensor.dcl_1", "100", {"unit_of_measurement": "A"})
+    hass.states.async_set("sensor.dcl_2", second, {"unit_of_measurement": "A"})
+    data = entry_data()
+    data["entities"]["discharge_current_limit"] = ["sensor.dcl_1", "sensor.dcl_2"]
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    readings = entry.runtime_data.snapshot_dict()["readings"]
+    # A partial sum would be misleading, so an unknown battery hides the total.
+    assert readings["dcl_a"] == (180 if second == "80" else None)
+
+
+async def test_single_stored_discharge_limit_still_works(hass: HomeAssistant, freezer) -> None:
+    """Before 2026.12.16 this was one sensor, stored as a string."""
+    freezer.move_to(NOW)
+    set_states(hass)
+    hass.states.async_set("sensor.dcl_1", "100", {"unit_of_measurement": "A"})
+    data = entry_data()
+    data["entities"]["discharge_current_limit"] = "sensor.dcl_1"
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.snapshot_dict()["readings"]["dcl_a"] == 100
+
+
 async def test_stale_charge_current_limit_keeps_the_normal_limit(
     hass: HomeAssistant, freezer
 ) -> None:

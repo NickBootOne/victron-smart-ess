@@ -118,8 +118,8 @@ ROLE_TEXT = {
     "discharge_current_limit": (
         "BMS discharge current limit (DCL)",
         "BMS ontlaadstroomlimiet (DCL)",
-        "Optional · read · `sensor`, A. Shown as active BMS limit.",
-        "Optioneel · lezen · `sensor`, A. Getoond als actieve BMS-limiet.",
+        "Optional · read · `sensor`, A. Maximum discharge current the BMS allows, shown on the card. With several batteries, select the sensor of each battery.",
+        "Optioneel · lezen · `sensor`, A. Maximale ontlaadstroom die de BMS toelaat, getoond op de kaart. Kies bij meerdere accu's de sensor van iedere accu.",
     ),
     "battery_voltage": (
         "Battery voltage",

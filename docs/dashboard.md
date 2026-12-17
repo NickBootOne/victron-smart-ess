@@ -29,9 +29,13 @@ view: planning
   - **Now:** battery, grid, solar and EV charger power.
   - **Prices and plan:** buy and sell price, next charge and next sell, expected margin.
   - **System:** safety and communication status, and the active limits (grid import and
-    export, BMS charge limit, GX feed-in limit; Victron's `-1` is shown as unlimited).
+    export, the charge and discharge current the BMS allows, and the GX feed-in limit
+    when one is set).
   - **Control:** a mode selector and switches (market trading, auto charge, auto sell,
     charge until completely full, simulation).
+  - Click a value (power, SoC, price, limit, margin) to open Home Assistant's own dialog
+    with the history graph. A total of several sensors has no graph of its own; open the
+    separate sensors from the Diagnostics tab.
 - **Planning**
   - Price chart for today, tomorrow or both. It fits the card width. Bars show the buy
     price and are colored by action: charge, sell, idle, blocked, or rejected candidate.
