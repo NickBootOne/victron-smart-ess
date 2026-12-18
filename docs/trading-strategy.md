@@ -111,7 +111,9 @@ is really full: the maximum allowed charge current (CCL) drops to 0 A. The switc
   (`solar_fill_min_margin`). Tomorrow is only planned this way when today is not enough. If
   prices give no reason to charge, nothing is added and the switch stays on.
 - **Last phase:** the time from a SoC of 99.5 % until the BMS reports full is measured at
-  every full charge (only when charging was not interrupted; the last 5 are kept). The
+  every full charge. It only counts when charging reached 99.5 % from below and was not
+  interrupted (a pause, a lower SoC, the switch off or a restart discard it); the last 5
+  are kept. The
   planner uses the median, rounded up to whole quarters (1 to 8). Until the first
   measurement it uses 4 quarters (60 min). The card shows the planned and the last
   measured time.

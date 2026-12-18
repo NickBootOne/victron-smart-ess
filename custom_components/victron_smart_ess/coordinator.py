@@ -139,6 +139,8 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         self._shut_down = False
         self._no_charge_since: datetime | None = None  # BMS allows 0 A since
         self._top_since: datetime | None = None  # charging at the top SoC since
+        # Charging below the top SoC was seen in this session, so its start is known.
+        self._top_armed = False
 
     # ------------------------------------------------------------ lifecycle
     @property
@@ -307,18 +309,25 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             now=now,
         )
         self._no_charge_since = state.zero_since
-        # Measure the last phase: from the top SoC while charging, until the BMS says full.
-        # An interruption (no charging, lower SoC, switch off) discards the measurement.
-        if (
-            state.status is FullChargeStatus.ACTIVE
-            and self.last_action is Action.CHARGE
-            and soc.value is not None
-            and soc.value >= TOP_SOC
-        ):
-            self._top_since = self._top_since or now
-        elif state.status is not FullChargeStatus.FULL:
-            self._top_since = None
+        self._measure_top(state.status, soc.value, now)
         return state.status
+
+    def _measure_top(self, status: FullChargeStatus, soc: float | None, now: datetime) -> None:
+        """Measure the last phase: from the top SoC while charging until the BMS says full.
+
+        Only a phase whose start was seen counts: charging must have reached the top SoC
+        from below in this session. Any interruption (no charging, a lower SoC, the switch
+        off, a restart) discards it, so a resumed tail never teaches a too short duration.
+        """
+        if status is FullChargeStatus.FULL:
+            return
+        charging = status is FullChargeStatus.ACTIVE and self.last_action is Action.CHARGE
+        if not charging or soc is None:
+            self._top_since, self._top_armed = None, False
+        elif soc < TOP_SOC:
+            self._top_since, self._top_armed = None, True
+        elif self._top_armed and self._top_since is None:
+            self._top_since = now
 
     @property
     def _taper_minutes(self) -> list[float]:
@@ -520,7 +529,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         if self._top_since is not None:
             minutes = (now - self._top_since).total_seconds() / 60
             runtime["full_charge_taper_min"] = remember_taper(self._taper_minutes, minutes)
-        self._top_since = None
+        self._top_since, self._top_armed = None, False
         try:
             self.settings_manager.update({"charge_until_full": False})
         except SettingsValidationError as err:
