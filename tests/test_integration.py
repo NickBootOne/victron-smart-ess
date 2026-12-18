@@ -15,6 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from custom_components.victron_smart_ess.const import DOMAIN
 from custom_components.victron_smart_ess.diagnostics import async_get_config_entry_diagnostics
+from custom_components.victron_smart_ess.engine.models import Action
 
 from .conftest import DESS, PERMANENT, RAM, SOC, entry_data, set_states
 
@@ -453,6 +454,9 @@ async def test_charge_until_full_switches_itself_off(
     assert c.settings.control_mode == "auto"
     assert hass.states.get(switch).state == "off"
     assert c.snapshot_dict()["full_charge"]["last_full"] is not None
+    # charging started at 100 %: the start of the last phase was not seen, nothing learned
+    assert "full_charge_taper_min" not in c.settings_manager.runtime
+    assert c.snapshot_dict()["full_charge"]["taper_quarters"] == 4
     assert writes[-1].data["value"] == -30
     assert c.settings.max_charge_soc == 95.0
 
@@ -480,6 +484,43 @@ async def test_household_use_is_learned_and_can_be_reset(hass: HomeAssistant, fr
     )
     await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
     assert c.consumption.profile.learned_quarters("weekday") == 0
+
+
+async def _charge_until_full(hass, c, freezer, steps):
+    """Run (soc, ccl, ok-to-charge) steps of 30 s through the coordinator."""
+    for soc, ccl, charging in steps:
+        c.last_action = Action.CHARGE if charging else Action.IDLE
+        set_states(hass, soc=soc)
+        hass.states.async_set(CCL, ccl, {"unit_of_measurement": "A"}, force_update=True)
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        freezer.tick(30)
+
+
+@pytest.mark.parametrize(
+    ("steps", "learned"),
+    [
+        # from 99 % to 100 %, 30 s at 20 A, then 0 A until full
+        ([("99", "20", True), ("100", "20", True)] + [("100", "0", True)] * 5, [2.5]),
+        # a pause at 100 % discards the phase: only the resumed tail would be measured
+        (
+            [("99", "20", True), ("100", "20", True), ("100", "20", False)]
+            + [("100", "0", True)] * 5,
+            None,
+        ),
+    ],
+)
+async def test_last_phase_is_only_learned_from_its_start(
+    hass: HomeAssistant, freezer, steps, learned
+) -> None:
+    freezer.move_to(NOW)
+    set_states(hass, soc="99")
+    hass.states.async_set(CCL, "20", {"unit_of_measurement": "A"})
+    entry = await _setup_with_ccl(hass, [CCL])
+    c = entry.runtime_data
+    c.settings_manager.update({"charge_until_full": True})
+    await _charge_until_full(hass, c, freezer, steps)
+    assert c.settings_manager.runtime.get("full_charge_taper_min") == learned
 
 
 async def test_snapshot_follows_renamed_sensors(hass: HomeAssistant, freezer) -> None:

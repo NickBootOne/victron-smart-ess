@@ -11,17 +11,44 @@ when it stays at 0 A for ``HOLD`` (no single dip).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from statistics import median
 
 # Lowest SoC (%) at which "no charge current allowed" can mean that the battery is full.
 FULL_MIN_SOC = 95.0
 # How long the BMS must keep allowing no charge current.
 HOLD = timedelta(seconds=120)
-# Quarters planned for the last phase, in which the SoC already reads 100 %.
+# Quarters planned for the last phase, in which the SoC already reads 100 %, until a few
+# full charges have been measured.
 TAPER_QUARTERS = 4
+# The SoC from which the last phase is measured.
+TOP_SOC = 99.5
+# Measured last phases kept, and the bounds for the quarters planned from them.
+TAPER_KEEP = 5
+TAPER_MIN_QUARTERS = 1
+TAPER_MAX_QUARTERS = 8
+
+
+def taper_quarters(minutes: Sequence[float]) -> int:
+    """Quarters to plan for the last phase, from the measured durations (minutes).
+
+    The median of the most recent measurements, rounded up to whole quarters, so a single
+    unusual charge does not move the plan. Without measurements: ``TAPER_QUARTERS``.
+    """
+    recent = [m for m in minutes[-TAPER_KEEP:] if m >= 0]
+    if not recent:
+        return TAPER_QUARTERS
+    quarters = math.ceil(median(recent) / 15)
+    return min(max(quarters, TAPER_MIN_QUARTERS), TAPER_MAX_QUARTERS)
+
+
+def remember_taper(minutes: Sequence[float], measured: float) -> list[float]:
+    """Add a measured last phase, keeping only the most recent ``TAPER_KEEP``."""
+    return [*minutes, round(measured, 1)][-TAPER_KEEP:]
 
 
 class FullChargeStatus(StrEnum):

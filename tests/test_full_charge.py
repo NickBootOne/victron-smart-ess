@@ -12,6 +12,8 @@ from custom_components.victron_smart_ess.engine.full_charge import (
     TAPER_QUARTERS,
     FullChargeStatus,
     evaluate_full_charge,
+    remember_taper,
+    taper_quarters,
 )
 from custom_components.victron_smart_ess.engine.models import Action
 from custom_components.victron_smart_ess.engine.planner import PlanInput, build_plan, slot_key
@@ -153,7 +155,9 @@ def cheap_night(cheap: float = 0.28) -> list[float]:
     return [cheap] * 24 + [0.36] * 72
 
 
-def plan_for(prices, *, full=True, soc=20.0, solar=None, tomorrow=None, overrides=None, **kw):
+def plan_for(
+    prices, *, full=True, soc=20.0, solar=None, tomorrow=None, overrides=None, taper=None, **kw
+):
     kw.setdefault("strategy", Strategy.MAX_SELF_CONSUMPTION)
     # Own ranking off, so only the quarters added for the target count.
     kw.setdefault("charge_quarters", 0)
@@ -171,6 +175,7 @@ def plan_for(prices, *, full=True, soc=20.0, solar=None, tomorrow=None, override
             solar_kwh=solar or {},
             overrides=overrides or {},
             charge_until_full=full,
+            taper_quarters=TAPER_QUARTERS if taper is None else taper,
         )
     )
 
@@ -246,3 +251,32 @@ def test_stored_settings_without_the_key_keep_it_off():
     old = Settings().to_dict()
     old.pop("charge_until_full")
     assert Settings.from_dict(old).charge_until_full is False
+
+
+# ------------------------------------------------------------- last phase
+@pytest.mark.parametrize(
+    ("minutes", "quarters"),
+    [
+        ([], TAPER_QUARTERS),
+        ([42.0], 3),
+        ([10.0], 1),
+        ([0.0], 1),
+        ([300.0], 8),
+        ([20.0, 25.0, 100.0], 2),  # median: one slow charge does not move the plan
+        ([200.0] * 5 + [30.0, 30.0, 30.0], 2),  # only the latest 5 count
+    ],
+)
+def test_taper_quarters_from_measurements(minutes, quarters):
+    assert taper_quarters(minutes) == quarters
+
+
+def test_remember_taper_keeps_the_latest():
+    kept: list[float] = []
+    for minutes in range(1, 8):
+        kept = remember_taper(kept, minutes + 0.04)
+    assert kept == [3.0, 4.0, 5.0, 6.0, 7.0]
+
+
+def test_planner_uses_the_learned_last_phase():
+    assert len(charges(plan_for(cheap_night(), soc=100.0, taper=2))) == 2
+    assert len(charges(plan_for(cheap_night(), soc=100.0, taper=6))) == 6
