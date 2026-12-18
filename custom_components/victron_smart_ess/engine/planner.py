@@ -45,6 +45,7 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from statistics import fmean
 
 from .consumption import Expected
+from .eta import soc_eta
 from .full_charge import TAPER_QUARTERS
 from .models import Action, DaySummary, Plan, PlanSlot, PriceSlot
 from .power import battery_charge_w, charge_setpoint, clamp_setpoint, sell_setpoint
@@ -465,23 +466,47 @@ def build_plan(inp: PlanInput) -> Plan:
     if not tomorrow_available:
         notes.append("tomorrow_prices_unavailable")
 
+    forecast = _soc_forecast(
+        slots,
+        inp.soc,
+        settings,
+        limits,
+        now,
+        until_full=inp.charge_until_full,
+        bms_w=bms_w,
+        load=load,
+    )
     return Plan(
         created=now,
         slots=slots,
         days=days,
         tomorrow_available=tomorrow_available,
-        soc_forecast=_soc_forecast(
-            slots,
-            inp.soc,
-            settings,
-            limits,
-            now,
-            until_full=inp.charge_until_full,
-            bms_w=bms_w,
-            load=load,
-        ),
+        soc_forecast=forecast,
         notes=notes,
+        soc_eta=soc_eta(
+            forecast,
+            full_soc=_full_soc(slots, settings, now, until_full=inp.charge_until_full),
+            # Without learned use the forecast only moves with planned actions: selling
+            # stops at the sell minimum. With learned use the house drains further.
+            empty_soc=house_floor(settings) if load else settings.min_sell_soc,
+        ),
     )
+
+
+def _full_soc(
+    slots: list[PlanSlot], settings: Settings, now: datetime, *, until_full: bool
+) -> float:
+    """What "full" means for the current plan: the limit of the next charge quarter."""
+    if until_full:
+        return 100.0
+    for slot in slots:
+        if slot.end > now and slot.action is Action.CHARGE:
+            return (
+                slot.charge_limit_soc
+                if slot.charge_limit_soc is not None
+                else settings.max_charge_soc
+            )
+    return settings.max_charge_soc
 
 
 def _fill_to_target(

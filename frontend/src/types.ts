@@ -46,6 +46,7 @@ export interface Plan {
   days: DaySummary[];
   tomorrow_available: boolean;
   soc_forecast: [string, number][] | null;
+  soc_eta?: { kind: "full" | "empty"; at: string; soc: number } | null;
   notes: string[];
 }
 
