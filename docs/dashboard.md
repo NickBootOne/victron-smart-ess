@@ -26,6 +26,12 @@ view: planning
   - Current action, reason and controller.
   - SoC bar with the restart, minimum and maximum markers, the available and total
     energy, plus the SoC of individual batteries.
+  - Under the SoC: *Expected full (90 %) at about 14:30* or *Expected empty (10 %) at
+    about 22:15*, whichever comes first in the SoC forecast of the plan. Full is the charge
+    limit of the next charge quarter (100 % with *Charge until really full*). Empty is the
+    lowest battery SoC once household use is learned; before that only planned sells
+    count, down to the minimum sell SoC. Hidden when nothing changes within the forecast
+    or the SoC is unknown.
   - **Now:** battery, grid, solar and EV charger power.
   - **Prices and plan:** buy and sell price, next charge and next sell, expected margin.
   - **System:** safety and communication status, and the active limits (grid import and

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 
 class Action(StrEnum):
@@ -135,6 +136,8 @@ class Plan:
     tomorrow_available: bool
     soc_forecast: list[tuple[datetime, float]] | None = None
     notes: list[str] = field(default_factory=list)
+    # First expected "full" or "empty" moment from the forecast (see engine/eta.py).
+    soc_eta: dict[str, Any] | None = None
 
     def slot_at(self, moment: datetime) -> PlanSlot | None:
         for slot in self.slots:
@@ -160,4 +163,5 @@ class Plan:
                 else [[t.isoformat(), round(v, 1)] for t, v in self.soc_forecast]
             ),
             "notes": list(self.notes),
+            "soc_eta": self.soc_eta,
         }
