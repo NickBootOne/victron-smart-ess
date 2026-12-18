@@ -72,6 +72,11 @@ class ReviewTracker:
         # A quarter whose end has passed is finished, also when no plan follows it.
         ended, seconds = self._review.finish_if_ended(now, seconds)
         done = [ended]
+        running = self._review.record
+        if quarter is None and running is not None:
+            # No plan right now (prices missing, planning failed): keep recording against
+            # the quarter that is already running; only a new quarter needs a plan.
+            quarter = (datetime.fromisoformat(running.start), datetime.fromisoformat(running.end))
         if quarter is not None:
             done.append(
                 self._review.observe(

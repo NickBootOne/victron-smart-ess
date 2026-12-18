@@ -247,3 +247,29 @@ def test_tracker_credits_the_last_interval_to_the_ending_quarter():
     assert first.actual_action == "charge"  # 480 of 900 seconds
     running = tracker.report(Q0 + Q, AMS)["today"]["records"][-1]
     assert running["actual_action"] == "idle"
+
+
+def test_running_quarter_keeps_recording_when_the_plan_disappears():
+    tracker = ReviewTracker(None, "entry")
+
+    def data(action, reason="planned"):
+        return {
+            "action": action,
+            "reason": reason,
+            "blocked": (),
+            "battery_w": 0.0,
+            "soc": 50.0,
+            "simulation": False,
+        }
+
+    tracker.observe(Q0, (Q0, Q0 + Q), ("charge", 12000, 0.1, 0.1), data("charge"), AMS)
+    for minute in range(1, 14):
+        now = Q0 + timedelta(minutes=minute)
+        tracker.observe(now, None, ("idle", None, None, None), data("idle", "no_plan_for_now"), AMS)
+    tracker.observe(
+        Q0 + timedelta(minutes=14), (Q0, Q0 + Q), ("idle", 0, 0.1, 0.1), data("charge"), AMS
+    )
+    tracker.observe(Q0 + Q, (Q0 + Q, Q0 + 2 * Q), ("idle", 0, 0.1, 0.1), data("idle"), AMS)
+    first = tracker.records[Q0.isoformat()]
+    assert first.planned_action == "charge" and first.actual_action == "idle"
+    assert first.causes == ["no_plan_for_now"]
