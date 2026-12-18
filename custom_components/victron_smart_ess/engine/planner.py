@@ -27,8 +27,8 @@ Algorithm (per calendar day, or one rolling 24 h window):
    Charge power per quarter is the charge setpoint minus the household use, capped by the
    charge power the BMS allows right now (``PlanInput.bms_charge_w``, see ``bms_cap``).
 6. Charge until full (optional, see ``engine/full_charge.py``): the first day that can
-   still charge aims at 100 % plus some quarters for the last phase, under the same price
-   rule as step 5.
+   still charge aims at 100 % plus the quarters for the last phase (learned from earlier
+   full charges), under the same price rule as step 5.
 7. Apply manual quarter overrides.
 """
 
@@ -70,6 +70,8 @@ class PlanInput:
     solar_kwh: dict[date, float | None] = field(default_factory=dict)
     # Charge until the BMS reports a full battery (once), instead of to max_charge_soc.
     charge_until_full: bool = False
+    # Quarters planned for the last phase of charging until full (learned, see full_charge).
+    taper_quarters: int = TAPER_QUARTERS
     # Charge power the BMS allows now (CCL x battery voltage, W); None = unknown or stale.
     bms_charge_w: float | None = None
 
@@ -344,7 +346,7 @@ def build_plan(inp: PlanInput) -> Plan:
     if inp.charge_until_full:
         for day in (today, tomorrow):
             full_days.add(day)
-            if can_fill and fill(day, 100.0, TAPER_QUARTERS):
+            if can_fill and fill(day, 100.0, inp.taper_quarters):
                 break
 
     if settings.solar_charging:
