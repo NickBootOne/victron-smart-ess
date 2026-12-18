@@ -265,6 +265,20 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         known = [v for v in values if v is not None]
         return sum(known) if known and len(known) == len(values) else None
 
+    def _bms_charge_w(self, now: datetime) -> float | None:
+        """Charge power the BMS allows now, for planning; None when unknown or stale."""
+        max_age = self.settings.max_sensor_age_s
+        readings = [
+            *self._multi_reading("charge_current_limit", now),
+            self._role_reading("battery_voltage", now),
+        ]
+        if not readings[0:-1] or any(
+            r.value is None or r.age_s is None or r.age_s > max_age for r in readings
+        ):
+            return None
+        *amps, volts = (r.value for r in readings)
+        return sum(a for a in amps if a is not None) * (volts or 0) or None
+
     @property
     def charge_limit_configured(self) -> bool:
         return bool(self.entities.get("charge_current_limit"))
@@ -376,6 +390,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                     solar_kwh=self._read_solar(now, now.astimezone(tz).date()),
                     charge_until_full=full_charge
                     in (FullChargeStatus.ACTIVE, FullChargeStatus.BMS_BLOCKED),
+                    bms_charge_w=self._bms_charge_w(now),
                 )
             )
         except Exception as err:

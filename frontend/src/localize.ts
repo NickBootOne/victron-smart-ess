@@ -456,6 +456,7 @@ export const CODES: Record<"en" | "nl", Record<string, string>> = {
     charge_target_fill: "needed to reach the day's charge target",
     charge_target_reached: "charge target for today reached (sun expected)",
     solar_forecast_unavailable: "solar forecast unavailable: planning on price only",
+    bms_charge_limit: "the BMS limits the charge current: each charge quarter is planned with less energy",
   },
   nl: {
     cheapest_quarter: "een van de goedkoopste kwartieren",
@@ -510,6 +511,7 @@ export const CODES: Record<"en" | "nl", Record<string, string>> = {
     charge_target_fill: "nodig om het laaddoel van de dag te halen",
     charge_target_reached: "laaddoel voor vandaag bereikt (zon verwacht)",
     solar_forecast_unavailable: "zonneverwachting niet beschikbaar: planning alleen op prijs",
+    bms_charge_limit: "de BMS beperkt de laadstroom: ieder laadkwartier is met minder energie ingepland",
   },
 };
 
