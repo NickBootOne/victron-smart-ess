@@ -13,6 +13,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import VictronSmartEssCoordinator
@@ -41,6 +42,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_clear_overrides,
         ws_reset_settings,
         ws_recalculate,
+        ws_review,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -212,3 +214,20 @@ async def ws_recalculate(
         return
     await coordinator.async_request_refresh()
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/review", vol.Optional("entry_id"): vol.Any(str, None)}
+)
+@callback
+def ws_review(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Planned versus actual per quarter for yesterday and today (fetched on demand)."""
+    coordinator = _coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "No loaded Victron Smart ESS entry")
+        return
+    connection.send_result(
+        msg["id"], coordinator.review.report(dt_util.utcnow(), dt_util.get_default_time_zone())
+    )

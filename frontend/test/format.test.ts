@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregateHistory, aggregateSavings, localDate, periodKey, priceScale, slotCategory, slotKey, yFor } from "../src/format";
+import { aggregateHistory, aggregateSavings, reviewSlots, localDate, periodKey, priceScale, slotCategory, slotKey, yFor } from "../src/format";
 import { STRINGS, CODES } from "../src/localize";
 import { SETTINGS, changePayload } from "../src/settings-schema";
 import type { PlanSlot } from "../src/types";
@@ -112,6 +112,16 @@ describe("settings payloads", () => {
   it("integer steps are rounded", () => {
     const q = SETTINGS.find((s) => s.key === "charge_quarters")!;
     expect(changePayload(q, "15.6")).toEqual({ charge_quarters: 16 });
+  });
+});
+
+describe("reviewSlots", () => {
+  it("keeps unrecorded quarters as empty slots on the time axis", () => {
+    const rec = (start: string, end: string) => ({ start, end, buy: 0.2, sell: 0.2, planned_action: "idle" as const, planned_power_w: 0 });
+    const slots = reviewSlots([rec("2026-12-17T00:00:00Z", "2026-12-17T00:15:00Z"), rec("2026-12-17T00:45:00Z", "2026-12-17T01:00:00Z")]);
+    expect(slots.map((s) => s.action)).toEqual(["idle", "none", "none", "idle"]);
+    expect(slots[1].start).toBe("2026-12-17T00:15:00.000Z");
+    expect(slots[1].buy).toBeNull();
   });
 });
 

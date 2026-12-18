@@ -325,3 +325,28 @@ export function labelHours(pxPerQuarter: number, minPx = 38): number {
   for (const hours of [1, 2, 3, 6, 12]) if (pxPerQuarter * 4 * hours >= minPx) return hours;
   return 24;
 }
+
+/**
+ * Chart slots for recorded quarters, with empty placeholders for quarters that were not
+ * recorded (Home Assistant down, no prices), so bars and the SoC line share one time axis.
+ */
+export function reviewSlots(
+  records: { start: string; end: string; buy: number | null; sell: number | null; planned_action: PlanSlot["action"]; planned_power_w: number | null }[],
+): PlanSlot[] {
+  const out: PlanSlot[] = [];
+  const slot = (start: string, end: string, extra: Partial<PlanSlot> = {}): PlanSlot => ({
+    start, end, buy: null, sell: null, action: "none", candidate: null, reasons: [], rejected: [],
+    margin: null, power_w: 0, override: null, past: true, ...extra,
+  });
+  let next: number | null = null;
+  for (const r of records) {
+    const start = Date.parse(r.start);
+    while (next !== null && next < start) {
+      out.push(slot(new Date(next).toISOString(), new Date(next + 900000).toISOString()));
+      next += 900000;
+    }
+    out.push(slot(r.start, r.end, { buy: r.buy, sell: r.sell, action: r.planned_action, power_w: r.planned_power_w ?? 0 }));
+    next = Date.parse(r.end);
+  }
+  return out;
+}

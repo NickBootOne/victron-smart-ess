@@ -9,7 +9,7 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { renderChart } from "./chart";
 import "./editor";
 import {
-  aggregateHistory, aggregateSavings, periodKey, type PeriodSavings,
+  aggregateHistory, aggregateSavings, periodKey, reviewSlots, type PeriodSavings,
   fmtDateTime,
   fmtEuro,
   fmtLongDate,
@@ -30,7 +30,7 @@ import {
 } from "./format";
 import { code, langOf, t } from "./localize";
 import { NOTIFY_EVENTS, OPTION_HELP, OPTION_LABELS, SETTINGS, changePayload, getSetting, type SettingField } from "./settings-schema";
-import type { DaySummary, CardConfig, HomeAssistant, PlanSlot, Snapshot } from "./types";
+import type { DaySummary, CardConfig, HomeAssistant, PlanSlot, ReviewDay, ReviewRecord, ReviewReport, Snapshot } from "./types";
 import { VERSION } from "./version";
 
 type Tab = "overview" | "planning" | "settings" | "history" | "diagnostics";
@@ -45,6 +45,7 @@ export class VictronSmartEssCard extends LitElement {
     _tab: { state: true },
     _day: { state: true },
     _selected: { state: true },
+    _review: { state: true },
     _error: { state: true },
     _message: { state: true },
     _period: { state: true },
@@ -55,7 +56,9 @@ export class VictronSmartEssCard extends LitElement {
   private _config?: CardConfig;
   private _data?: Snapshot;
   private _tab: Tab = "overview";
-  private _day: "today" | "tomorrow" | "both" = "today";
+  private _day: "yesterday" | "today" | "tomorrow" | "both" = "today";
+  private _review: ReviewReport | null = null;
+  private _reviewFor = "";
   private _selected: string | null = null;
   private _error: string | null = null;
   private _message: string | null = null;
@@ -142,6 +145,25 @@ export class VictronSmartEssCard extends LitElement {
 
   protected override updated(changed: PropertyValues): void {
     if (changed.has("hass") && this.hass && !this._unsub) this._resubscribe();
+    this._loadReview();
+  }
+
+  /** Planned versus actual is fetched on demand, again when a new quarter has started. */
+  private _loadReview(): void {
+    const d = this._data;
+    if (!d?.now || !this.hass || this._tab !== "planning") return;
+    const quarter = `${d.entry_id}|${slotKey(new Date(Math.floor(Date.parse(d.now) / 900000) * 900000).toISOString())}`;
+    if (this._reviewFor === quarter) return;
+    this._reviewFor = quarter;
+    this.hass
+      .callWS<ReviewReport>({ type: `${DOMAIN}/review`, entry_id: d.entry_id })
+      .then((report) => (this._review = report))
+      .catch(() => (this._reviewFor = ""));
+  }
+
+  private _reviewRecord(key: string): ReviewRecord | undefined {
+    const r = this._review;
+    return r ? [...r.yesterday.records, ...r.today.records].find((x) => slotKey(x.start) === key) : undefined;
   }
 
   private _unsubscribe(): void {
@@ -449,7 +471,8 @@ export class VictronSmartEssCard extends LitElement {
   private _renderPlanning(d: Snapshot): TemplateResult {
     const lang = this.uiLang;
     const plan = d.plan;
-    if (!plan || !plan.slots.length) return html`<div class="muted pad">${this.tr("no_prices")}</div>`;
+    if (this._day === "yesterday") return this._renderYesterday(d);
+    if (!plan || !plan.slots.length) return html`${this._daySwitch()}<div class="muted pad">${this.tr("no_prices")}</div>`;
     const slots = this._visibleSlots(d);
     const dayIndex = this._day === "tomorrow" ? 1 : 0;
     const summary = this._day === "both" ? null : plan.days[dayIndex];
@@ -460,11 +483,7 @@ export class VictronSmartEssCard extends LitElement {
     const usage = this._consumptionNote(d);
     const todayUse = this._day === "today" && d.settings.consumption_planning ? d.consumption?.today_kwh : null;
     return html`
-      <div class="segmented">
-        ${(["today", "tomorrow", "both"] as const).map(
-          (k) => html`<button class=${this._day === k ? "active" : ""} @click=${() => (this._day = k)}>${this.tr(`label.${k}`)}</button>`,
-        )}
-      </div>
+      ${this._daySwitch()}
       ${!plan.tomorrow_available ? html`<div class="note">${this.tr("tomorrow_unavailable")}</div>` : nothing}
       ${solarNote ? html`<div class="note info">${solarNote}</div>` : nothing}
       ${noCharge ? html`<div class="note">${noCharge}</div>` : nothing}
@@ -510,6 +529,7 @@ export class VictronSmartEssCard extends LitElement {
               ${this._metric(this.tr("label.sell_time"), fmtQuarters(summary.sell_quarters, this.loc), "sell")}
               ${this._metric(this.tr("label.margin_plan"), fmtEuro(summary.expected_margin_eur, this.loc))}
               ${todayUse != null ? this._metric(this.tr("label.expected_use"), fmtNumber(todayUse, 1, "kWh", this.loc)) : nothing}
+              ${this._day === "today" && this._review?.today.summary.quarters ? this._asPlannedMetric(this._review.today) : nothing}
               ${summary.charge_target_soc != null
                 ? html`${summary.expected_solar_kwh != null ? this._metric(this.tr("label.expected_solar"), fmtNumber(summary.expected_solar_kwh, 1, "kWh", this.loc)) : nothing}
                   ${this._metric(this.tr("label.charge_target"), fmtNumber(summary.charge_target_soc, 0, "%", this.loc))}`
@@ -521,9 +541,81 @@ export class VictronSmartEssCard extends LitElement {
     `;
   }
 
-  private _renderSlotDetail(d: Snapshot, s: PlanSlot, slots: PlanSlot[]): TemplateResult {
+  private _daySwitch(): TemplateResult {
+    return html`<div class="segmented days">
+      ${(["yesterday", "today", "tomorrow", "both"] as const).map(
+        (k) => html`<button class=${this._day === k ? "active" : ""} @click=${() => {
+          this._day = k;
+          this._selected = null;
+        }}>${this.tr(`label.${k}`)}</button>`,
+      )}
+    </div>`;
+  }
+
+  private _asPlannedMetric(day: ReviewDay): TemplateResult {
+    const s = day.summary;
+    return this._metric(this.tr("review.as_planned"), `${s.as_planned} / ${s.quarters}`);
+  }
+
+  /** What really happened in a past quarter, and why it differed from the plan. */
+  private _actualLine(r: ReviewRecord | undefined): TemplateResult | typeof nothing {
+    if (!r?.actual_action) return nothing;
     const lang = this.uiLang;
-    const key = slotKey(s.start);
+    const soc = r.soc_start != null && r.soc_end != null
+      ? ` · ${this.tr("label.soc")} ${fmtNumber(r.soc_start, 0, "%", this.loc)} → ${fmtNumber(r.soc_end, 0, "%", this.loc)}`
+      : "";
+    const battery = r.battery_w != null ? ` · ${this.tr("label.battery_power")} ${fmtPower(r.battery_w, this.loc)}` : "";
+    const same = r.actual_action === r.planned_action && !r.simulated;
+    return html`<div class=${same ? "" : "warn"}>
+      <span class="muted">${this.tr("review.actual")}:</span> ${this.tr(`action.${r.actual_action}`)}${battery}${soc}
+      ${r.causes.length ? html`<br /><span class="muted">${this.tr("review.why")}:</span> ${r.causes.map((c) => code(lang, c)).join(", ")}` : nothing}
+    </div>`;
+  }
+
+  /** Yesterday: what was planned, what was executed and the measured SoC. */
+  private _renderYesterday(d: Snapshot): TemplateResult {
+    const day = this._review?.yesterday;
+    const lang = this.uiLang;
+    if (!day?.records.length) return html`${this._daySwitch()}<div class="muted pad">${this.tr(this._review ? "review.empty" : "loading")}</div>`;
+    const slots = reviewSlots(day.records);
+    const executed = Object.fromEntries(day.records.filter((r) => r.actual_action).map((r) => [slotKey(r.start), r.actual_action as string]));
+    const soc = day.records.filter((r) => r.soc_end != null).map((r) => [r.end, r.soc_end] as [string, number]);
+    const selected = slots.find((s) => slotKey(s.start) === this._selected) ?? null;
+    const s = day.summary;
+    return html`
+      ${this._daySwitch()}
+      <div class="chart-wrap">
+        ${renderChart({
+          slots, now: undefined, threshold: d.settings.absolute_charge_price ?? null, selected: this._selected,
+          executed, socForecast: soc.length ? soc : null, loc: this.loc,
+          width: Math.max((this._width || 400) - 32, 240), onSelect: (x) => (this._selected = slotKey(x.start)),
+        })}
+      </div>
+      <div class="legend">
+        ${["charge", "sell", "idle"].map((k) => html`<span><i class="sw ${k}"></i>${this.tr(`legend.${k}`)}</span>`)}
+        <span><i class="ln sell"></i>${this.tr("legend.sell_price")}</span>
+        ${soc.length ? html`<span><i class="ln soc"></i>${this.tr("review.measured_soc")}</span>` : nothing}
+        <span><i class="sw exec"></i>${this.tr("label.executed")}</span>
+      </div>
+      ${selected ? this._renderSlotDetail(d, selected, slots) : nothing}
+      <section>
+        <h3>${this.tr("review.title")}</h3>
+        <div class="grid flow">${this._asPlannedMetric(day)}</div>
+        ${s.causes.length
+          ? html`<div class="rows">${s.causes.map(([c, n]) => html`<div class="row-line"><span class="muted">${code(lang, c)}</span><span>${fmtQuarters(n, this.loc)}</span></div>`)}</div>`
+          : html`<div class="muted small">${this.tr("review.all_planned")}</div>`}
+      </section>
+    `;
+  }
+
+  private _renderSlotDetail(d: Snapshot, slot: PlanSlot, slots: PlanSlot[]): TemplateResult {
+    const lang = this.uiLang;
+    const key = slotKey(slot.start);
+    const record = this._reviewRecord(key);
+    // A finished quarter is shown with the plan it was reviewed against (frozen at its
+    // start); the live plan no longer plans past quarters.
+    const s: PlanSlot =
+      record && slot.past ? { ...slot, action: record.planned_action, power_w: record.planned_power_w ?? 0 } : slot;
     const executed = d.executed?.[key];
     const index = slots.findIndex((x) => slotKey(x.start) === key);
     const stepTo = (delta: number): void => {
@@ -539,6 +631,7 @@ export class VictronSmartEssCard extends LitElement {
           <span class="pill ${s.action}">${this.tr(`label.planned`)}: ${this.tr(`action.${s.action}`)}</span>
           ${executed ? html`<span class="pill ${executed}">${this.tr("label.executed")}: ${this.tr(`action.${executed}`)}</span>` : nothing}
         </div>
+        ${this._actualLine(record)}
         <div class="grid">
           ${this._metric(this.tr("label.buy"), fmtPrice(s.buy, this.loc))}
           ${this._metric(this.tr("label.sell"), fmtPrice(s.sell, this.loc))}
@@ -906,6 +999,8 @@ export class VictronSmartEssCard extends LitElement {
     button { font: inherit; font-size: 0.9em; cursor: pointer; border-radius: 16px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); padding: 4px 12px; }
     button.active { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
     button.icon, button.small { padding: 2px 8px; }
+    .segmented.days { flex-wrap: nowrap; }
+    .segmented.days button { flex: 1 1 auto; padding: 4px 6px; white-space: nowrap; }
     .toggles { display: flex; flex-wrap: wrap; gap: 4px 16px; }
     .toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
     .note { font-size: 0.85em; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--vse-blocked) 16%, transparent); }

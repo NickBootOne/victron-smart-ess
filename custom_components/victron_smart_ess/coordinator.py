@@ -62,6 +62,7 @@ from .providers.solar import parse_solar_kwh
 from .safety.checks import Reading, SafetyInput, SafetyResult, Severity, evaluate
 from .storage.consumption import ConsumptionTracker
 from .storage.history import HistoryTracker, Sample
+from .storage.review import ReviewTracker
 from .storage.settings import SettingsManager, SettingsValidationError
 from .victron.actuator import SetpointActuator
 from .victron.catalog import ROLES
@@ -124,6 +125,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         self.settings_manager = SettingsManager(hass, entry.entry_id, self.limits)
         self.history = HistoryTracker(hass, entry.entry_id)
         self.consumption = ConsumptionTracker(hass, entry.entry_id)
+        self.review = ReviewTracker(hass, entry.entry_id)
         setpoint_role = (
             "grid_setpoint_permanent"
             if self.control_method == CONTROL_PERMANENT
@@ -154,6 +156,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         await self.settings_manager.async_load()
         await self.history.async_load()
         await self.consumption.async_load()
+        await self.review.async_load()
         runtime = self.settings_manager.runtime
         try:
             self.last_action = Action(runtime.get("last_action", "idle"))
@@ -191,6 +194,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             _LOGGER.exception("Restoring the normal setpoint on unload failed")
         self._persist_runtime()
         await self.settings_manager.async_save()
+        await self.review.async_save()
         await super().async_shutdown()
 
     def _schedule_refresh_timer(self) -> None:
@@ -515,6 +519,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         self._update_issues(safety, price_info)
         self._record_history(now, tz, readings, price_info, decision)
         self._learn_consumption(now, tz, readings)
+        self._review_quarter(now, tz, plan, decision=decision, readings=readings, soc=soc)
 
         return Snapshot(
             now=now,
@@ -650,6 +655,35 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             self.settings.round_trip_efficiency,
         )
         self.consumption.add(now.astimezone(tz), house, pv)
+
+    def _review_quarter(
+        self,
+        now: datetime,
+        tz: Any,
+        plan: Plan | None,
+        *,
+        decision: Decision,
+        readings: dict[str, Any],
+        soc: Reading,
+    ) -> None:
+        """Record what was planned for this quarter and what really happened (issue #23)."""
+        slot = plan.slot_at(now) if plan is not None else None
+        self.review.observe(
+            now,
+            None if slot is None else (slot.start, slot.end),
+            ("idle", None, None, None)
+            if slot is None
+            else (str(slot.action), slot.power_w, slot.buy, slot.sell),
+            {
+                "action": str(decision.action),
+                "reason": decision.reason,
+                "blocked": tuple(decision.blocked),
+                "battery_w": readings["battery_power_w"],
+                "soc": soc.value,
+                "simulation": self.settings.simulation,
+            },
+            tz,
+        )
 
     def _usable_kwh(self, soc: Any) -> float | None:
         """Energy in the battery above the house floor, or None when unknown."""

@@ -53,11 +53,18 @@ view: planning
   - Lines show the sell price, the cheap-price threshold, the current time and the SoC
     forecast. A strip shows what was actually executed.
   - Click a quarter to see its prices, power, margin, and the reasons it was chosen or
-    rejected. Admins can set a per-quarter override there.
+    rejected. Admins can set a per-quarter override there. For a past quarter it also
+    shows what really happened (action, average battery power, SoC at the start and end)
+    and, when that differs from the plan, why (for example *minimum sell SoC reached*).
   - While household use is being learned, a note shows the progress per weekday and
     weekend. Once it is learned, *Expected household use* for today is shown with the
     day figures, and the SoC forecast follows it (see
     [Learned household use](trading-strategy.md#learned-household-use)).
+  - **Yesterday** shows yesterday's plan as it was at the start of each quarter, the
+    executed strip, the measured SoC line and *Quarters as planned*, with the most frequent
+    reasons for the other quarters. Today's day figures show *Quarters as planned* so far.
+    Only yesterday and today are kept (about 200 small records). In simulation mode no
+    quarter counts as planned, because nothing was written to Victron.
   - Day figures grouped as *Prices* (average, cheapest, most expensive) and *Plan*
     (charge time, sell time, expected margin).
 - **Settings** – all trading settings in groups, with help text:

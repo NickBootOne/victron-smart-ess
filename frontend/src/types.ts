@@ -126,6 +126,29 @@ export interface Snapshot {
   };
 }
 
+/** One quarter: what was planned and what really happened (websocket `review`). */
+export interface ReviewRecord {
+  start: string;
+  end: string;
+  buy: number | null;
+  sell: number | null;
+  planned_action: Action;
+  planned_power_w: number | null;
+  actual_action: Action | null;
+  battery_w: number | null;
+  soc_start: number | null;
+  soc_end: number | null;
+  simulated: boolean;
+  causes: string[];
+}
+
+export interface ReviewDay {
+  records: ReviewRecord[];
+  summary: { quarters: number; as_planned: number; causes: [string, number][] };
+}
+
+export type ReviewReport = Record<"yesterday" | "today", ReviewDay>;
+
 export interface CardConfig {
   type: string;
   entry_id?: string;
