@@ -273,3 +273,32 @@ def test_running_quarter_keeps_recording_when_the_plan_disappears():
     first = tracker.records[Q0.isoformat()]
     assert first.planned_action == "charge" and first.actual_action == "idle"
     assert first.causes == ["no_plan_for_now"]
+
+
+def test_no_stale_action_after_quarters_without_prices():
+    tracker = ReviewTracker(None, "entry")
+
+    def data(action):
+        return {
+            "action": action,
+            "reason": "planned",
+            "blocked": (),
+            "battery_w": 0.0,
+            "soc": 50.0,
+            "simulation": False,
+        }
+
+    plan = ("sell", -8000, 0.3, 0.3)
+    for minute in (0, 5, 10):
+        tracker.observe(Q0 + timedelta(minutes=minute), (Q0, Q0 + Q), plan, data("sell"), AMS)
+    for minute in (15, 20, 25):  # next quarter: no prices, idle
+        tracker.observe(Q0 + timedelta(minutes=minute), None, plan, data("idle"), AMS)
+    q2 = Q0 + 2 * Q
+    tracker.observe(q2, (q2, q2 + Q), ("idle", 0, 0.3, 0.3), data("idle"), AMS)
+    tracker.observe(
+        q2 + timedelta(minutes=1), (q2, q2 + Q), ("idle", 0, 0.3, 0.3), data("idle"), AMS
+    )
+    assert tracker.records[Q0.isoformat()].actual_action == "sell"
+    running = tracker.report(q2 + timedelta(minutes=1), AMS)["today"]["records"][-1]
+    assert running["start"] == q2.isoformat() and running["actual_action"] == "idle"
+    assert running["planned_action"] == "idle"

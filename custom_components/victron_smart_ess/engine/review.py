@@ -131,6 +131,9 @@ class QuarterReview:
                 in_old = min(max((old_end - since).total_seconds(), 0.0), step)
                 self._credit(prev, in_old)
                 step -= in_old
+            if seen.at is not None:
+                # Only time inside the new quarter belongs to it.
+                step = min(step, max((seen.at - start).total_seconds(), 0.0))
             finished = self._finish()
             action, power, buy, sell = planned
             self.record = QuarterRecord(
@@ -163,6 +166,12 @@ class QuarterReview:
                 if cause and cause not in record.causes and len(record.causes) < MAX_CAUSES:
                     record.causes.append(cause)
         return finished
+
+    def note(self, seen: Observation) -> None:
+        """An update without a running quarter: remember what is applied from now on."""
+        if self.record is None:
+            action = seen.action if seen.action != "none" else "idle"
+            self._prev = (action, seen.battery_w)
 
     def finish_if_ended(self, now: datetime, seconds: float) -> tuple[QuarterRecord | None, float]:
         """Finish the running quarter once its end has passed, even without a new one.
