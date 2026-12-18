@@ -18,8 +18,12 @@ from custom_components.victron_smart_ess.engine.consumption import (
     house_load_w,
     quarter_index,
 )
-from custom_components.victron_smart_ess.engine.models import Action
-from custom_components.victron_smart_ess.engine.planner import PlanInput, build_plan
+from custom_components.victron_smart_ess.engine.models import Action, PlanSlot
+from custom_components.victron_smart_ess.engine.planner import (
+    PlanInput,
+    _reserve_for_house,
+    build_plan,
+)
 from custom_components.victron_smart_ess.engine.settings import Strategy
 from custom_components.victron_smart_ess.storage.consumption import ConsumptionTracker
 
@@ -176,7 +180,7 @@ def evening_prices() -> list[float]:
     return [0.20 if q < 24 else 0.30 if q < 76 else 0.45 if q < 84 else 0.25 for q in range(96)]
 
 
-def plan(soc=40.0, now_t=time(18, 55), expected=None, **kw):
+def plan(soc=40.0, now_t=time(18, 55), expected=None, bms_charge_w=None, **kw):
     kw.setdefault("strategy", Strategy.BALANCED)
     kw.setdefault("sell_quarters", 4)
     kw.setdefault("battery_wear_cost", 0.01)
@@ -192,6 +196,7 @@ def plan(soc=40.0, now_t=time(18, 55), expected=None, **kw):
             tz=AMS,
             soc=soc,
             expected_load=load(3000) if expected is None else expected,
+            bms_charge_w=bms_charge_w,
         )
     )
 
@@ -242,3 +247,35 @@ def test_reserve_only_in_the_balanced_strategy_and_when_on():
 def test_floor_never_above_the_minimum_sell_soc():
     p = plan(sell_quarters=0, battery_floor_soc=50.0, min_sell_soc=30.0)
     assert min(v for _, v in p.soc_forecast) == 30.0
+
+
+def test_house_keeps_draining_when_selling_stops_at_the_minimum():
+    # At the sell minimum normal ESS supplies the house, down to the house floor.
+    p = plan(soc=30.0, battery_floor_soc=10.0, sell_quarters=8)
+    levels = [v for _, v in p.soc_forecast]
+    assert levels[1] < 30.0 and min(levels) == 10.0
+
+
+def test_reserve_uses_the_bms_charge_cap():
+    def run(bms_w):
+        slots = [
+            PlanSlot(p.start, p.end, p.buy, 0.40) for p in day_slots(DAY, [0.20] * 4 + [0.45] * 92)
+        ]
+        for slot in slots[:4]:
+            slot.action, slot.power_w = Action.CHARGE, 15000
+        slots[4].action, slots[4].power_w = Action.SELL, -4000
+        expected = {slot.start: Expected(2000.0, 2000.0) for slot in slots[:10]}
+        _reserve_for_house(
+            slots,
+            10.0,
+            settings=settings(min_sell_soc=10.0, battery_floor_soc=10.0),
+            limits=limits(),
+            now=slots[0].start,
+            load=expected,
+            bms_w=bms_w,
+        )
+        return slots[4]
+
+    assert run(None).action is Action.SELL  # 4 strong charge quarters cover the house
+    kept = run(1000)  # the BMS only takes 1 kW: the house runs short right after the sell
+    assert kept.action is Action.IDLE and "reserve_for_house" in kept.rejected

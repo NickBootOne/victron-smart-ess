@@ -436,7 +436,9 @@ def build_plan(inp: PlanInput) -> Plan:
 
     load = inp.expected_load if settings.consumption_planning else {}
     if load and strategy is Strategy.BALANCED and inp.soc is not None:
-        _reserve_for_house(slots, inp.soc, settings=settings, limits=limits, now=now, load=load)
+        _reserve_for_house(
+            slots, inp.soc, settings=settings, limits=limits, now=now, load=load, bms_w=bms_w
+        )
 
     if strategy is Strategy.MANUAL:
         notes.append("manual_strategy")
@@ -734,7 +736,17 @@ def _step_with_load(
         if level >= top:
             return level
         return min(level + battery_ac * QUARTER_H / 1000 * one_way / capacity * 100, top)
-    floor = settings.min_sell_soc if slot.action is Action.SELL else house_floor(settings)
+    floor = house_floor(settings)
+    if slot.action is Action.SELL:
+        if level > settings.min_sell_soc:
+            return max(
+                level + battery_ac * QUARTER_H / 1000 / one_way / capacity * 100,
+                settings.min_sell_soc,
+            )
+        # Selling stops at the sell minimum; normal ESS then supplies the house.
+        battery_ac = -expected.net_w
+        if battery_ac >= 0:
+            return min(level + battery_ac * QUARTER_H / 1000 * one_way / capacity * 100, 100.0)
     if level <= floor:
         return level
     return max(level + battery_ac * QUARTER_H / 1000 / one_way / capacity * 100, floor)
@@ -748,6 +760,7 @@ def _reserve_for_house(
     limits: InstallationLimits,
     now: datetime,
     load: dict[datetime, Expected],
+    bms_w: int | None,
 ) -> None:
     """Drop automatic sells whose energy the house needs before the next charge.
 
@@ -783,7 +796,7 @@ def _reserve_for_house(
                 expected=expected,
                 settings=settings,
                 capacity=capacity,
-                bms_w=None,
+                bms_w=bms_w,
             )
             short = (
                 slot.action is not Action.CHARGE
