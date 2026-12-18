@@ -216,7 +216,7 @@ def test_soc_forecast_subtracts_household_use():
         plan = plan_for(
             winter_prices(), {DAY: 2.0}, solar_charging=True, charge_house_load_w=house_w
         )
-        return plan.soc_forecast[1][1] - plan.soc_forecast[0][1]
+        return plan.soc_forecast[2][1] - plan.soc_forecast[1][1]  # first full quarter
 
     # one quarter: (8 - 1 kW) * 0.25 h * sqrt(0.9) / 32 kWh = 5.19 %
     assert first_step(1000) == pytest.approx(7 * 0.25 * 0.9**0.5 / 32 * 100, abs=0.1)

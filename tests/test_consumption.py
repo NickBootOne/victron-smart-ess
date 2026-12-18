@@ -216,7 +216,7 @@ def test_soc_forecast_drains_with_learned_use():
     assert {v for _, v in flat.soc_forecast} == {40.0}
     levels = [v for _, v in drained.soc_forecast]
     # 3 kW: 0.75 kWh / sqrt(0.9) per quarter = 2.47 % of 32 kWh, down to the floor
-    assert levels[1] == pytest.approx(40 - 2.47, abs=0.05)
+    assert levels[1] - levels[2] == pytest.approx(2.47, abs=0.05)  # a full quarter
     assert min(levels) == 25.0 and levels == sorted(levels, reverse=True)
 
 
@@ -341,3 +341,21 @@ def test_solar_keeps_filling_after_the_charge_limit():
         load=sun,
     )
     assert points is not None and points[8][1] == 100.0
+
+
+def test_bms_cap_also_limits_solar_charging():
+    slots = [PlanSlot(p.start, p.end, p.buy, 0.40) for p in day_slots(DAY, [0.20] * 96)]
+    sun = {slots[0].start: Expected(0.0, -8000.0)}
+    points = _soc_forecast(
+        slots[:1], 20.0, settings(), limits(), slots[0].start, load=sun, bms_w=1000
+    )
+    assert points is not None and points[1][1] == pytest.approx(20.7, abs=0.05)
+
+
+def test_running_quarter_counts_only_its_remaining_part():
+    slots = [PlanSlot(p.start, p.end, p.buy, 0.40) for p in day_slots(DAY, [0.20] * 96)]
+    load_ = {slots[0].start: Expected(4000.0, 4000.0)}
+    one_minute_left = slots[0].end - timedelta(minutes=1)
+    points = _soc_forecast(slots[:1], 22.0, settings(), limits(), one_minute_left, load=load_)
+    # 4 kW for 1 minute: 0.067 kWh / sqrt(0.9) of 32 kWh = 0.2 %
+    assert points is not None and points[1][1] == pytest.approx(21.8, abs=0.05)

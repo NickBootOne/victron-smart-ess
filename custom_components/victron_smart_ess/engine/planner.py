@@ -683,6 +683,8 @@ def _soc_forecast(
         )
         if until_full:
             limit = 100.0
+        # The running quarter only has its remaining part left.
+        hours = min((slot.end - max(slot.start, now)).total_seconds() / 3600, QUARTER_H)
         expected = (load or {}).get(slot.start)
         if expected is not None:
             level = _step_with_load(
@@ -693,6 +695,7 @@ def _soc_forecast(
                 settings=settings,
                 capacity=capacity,
                 bms_w=bms_w,
+                hours=hours,
             )
             until_full = until_full and not (slot.action is Action.CHARGE and level >= 100)
             points.append((slot.end, round(level, 1)))
@@ -701,11 +704,11 @@ def _soc_forecast(
             charge_w = max(slot.power_w - settings.charge_house_load_w, 0)
             if bms_w is not None:
                 charge_w = min(charge_w, bms_w)
-            level += charge_w * QUARTER_H / 1000 * eff_one_way / capacity * 100
+            level += charge_w * hours / 1000 * eff_one_way / capacity * 100
             level = min(level, limit)
             until_full = until_full and level < 100
         elif slot.action is Action.SELL and level > settings.min_sell_soc:
-            level -= abs(slot.power_w) * QUARTER_H / 1000 / eff_one_way / capacity * 100
+            level -= abs(slot.power_w) * hours / 1000 / eff_one_way / capacity * 100
             level = max(level, settings.min_sell_soc)
         points.append((slot.end, round(level, 1)))
     return points
@@ -730,6 +733,7 @@ def _step_with_load(
     settings: Settings,
     capacity: float,
     bms_w: int | None,
+    hours: float = QUARTER_H,
 ) -> float:
     """SoC after one quarter: the battery takes ``grid setpoint - net load`` (AC side).
 
@@ -742,18 +746,17 @@ def _step_with_load(
 
     def move(ac_w: float, low: float, high: float) -> float:
         if ac_w >= 0:
+            if bms_w is not None:  # the BMS limits charging from the grid and from solar
+                ac_w = min(ac_w, bms_w)
             if level >= high:
                 return level
-            return min(level + ac_w * QUARTER_H / 1000 * one_way / capacity * 100, high)
+            return min(level + ac_w * hours / 1000 * one_way / capacity * 100, high)
         if level <= low:
             return level
-        return max(level + ac_w * QUARTER_H / 1000 / one_way / capacity * 100, low)
+        return max(level + ac_w * hours / 1000 / one_way / capacity * 100, low)
 
     if slot.action is Action.CHARGE and level < limit:
-        charge = slot.power_w - expected.net_w
-        if bms_w is not None:
-            charge = min(charge, bms_w)
-        return move(charge, house_floor(settings), limit)
+        return move(slot.power_w - expected.net_w, house_floor(settings), limit)
     if slot.action is Action.SELL and level > settings.min_sell_soc:
         return move(slot.power_w - expected.net_w, settings.min_sell_soc, 100.0)
     return move(settings.normal_setpoint_w - expected.net_w, house_floor(settings), 100.0)
