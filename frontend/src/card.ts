@@ -294,6 +294,7 @@ export class VictronSmartEssCard extends LitElement {
           ${this._link(html`${this.tr("label.soc")} <b class="soc-pct">${fmtNumber(soc, 0, "%", this.loc)}</b>`, role("battery_soc"), "inline")}
           ${this._link(html`${fmtNumber(r.available_kwh, 1, "", this.loc)} ${this.tr("label.of")} ${fmtNumber(r.capacity_kwh, 1, "kWh", this.loc)}`, own.available_energy, "inline muted")}
         </div>
+        ${this._etaLine(d)}
         <div class="bar"><div class="fill" style="width:${soc ?? 0}%"></div>
           <div class="mark" style="left:${s.min_sell_soc}%" title="min sell"></div>
           <div class="mark" style="left:${s.restart_charge_soc}%" title="restart"></div>
@@ -406,6 +407,23 @@ export class VictronSmartEssCard extends LitElement {
   }
 
   /** Solar-aware charge target of a day; the target and the reason come from the engine. */
+  /** "Expected full at about 14:30" / "empty at about 22:15", from the backend forecast. */
+  private _etaLine(d: Snapshot): TemplateResult | typeof nothing {
+    const eta = d.plan?.soc_eta;
+    if (!eta || d.readings?.soc == null) return nothing;
+    const time = fmtTime(eta.at, this.loc);
+    // Same time zone as the clock time shown (the HA profile may use the browser zone).
+    const tz = this.loc.timeZone;
+    const day = localDate(eta.at, tz);
+    const today = d.now ? localDate(d.now, tz) : day;
+    const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    // Today: the time; tomorrow: "tomorrow 02:15"; later (end of the plan): weekday and time.
+    const when = day === today ? time : day === tomorrow ? this.tr("eta.tomorrow").replace("{time}", time) : fmtDateTime(eta.at, this.loc);
+    return html`<div class="eta muted small ${eta.kind}">${this.tr(`eta.${eta.kind}`)
+      .replace("{soc}", fmtNumber(eta.soc, 0, "%", this.loc))
+      .replace("{time}", when)}</div>`;
+  }
+
   /** Whether the SoC forecast of today and tomorrow follows the learned household use. */
   private _forecastLearned(d: Snapshot): boolean {
     const c = d.consumption;
@@ -815,6 +833,7 @@ export class VictronSmartEssCard extends LitElement {
     .status.sell .dot { background: var(--vse-sell); }
     .status-reason { margin-top: 2px; }
     .status-sub { font-size: 0.85em; margin-top: 2px; }
+    .eta { margin: -2px 0 6px; }
     .soc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
     .soc-pct { font-size: 1.15em; margin-left: 4px; }
     section { display: flex; flex-direction: column; gap: 6px; }
