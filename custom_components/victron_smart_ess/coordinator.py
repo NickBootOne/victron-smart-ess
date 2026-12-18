@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -53,7 +53,7 @@ from .engine.full_charge import (
     taper_quarters,
 )
 from .engine.models import Action, Plan
-from .engine.planner import PlanInput, build_plan, slot_key
+from .engine.planner import PlanInput, build_plan, house_floor, slot_key
 from .engine.settings import ControlMode, InstallationLimits, Settings
 from .engine.tariff import apply_tariff
 from .notifications import Notifier
@@ -685,6 +685,13 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             tz,
         )
 
+    def _usable_kwh(self, soc: Any) -> float | None:
+        """Energy in the battery above the house floor, or None when unknown."""
+        capacity = self.limits.battery_capacity_kwh
+        if not isinstance(soc, (int, float)) or capacity <= 0:
+            return None
+        return max(float(soc) - house_floor(self.settings), 0.0) / 100 * capacity
+
     def _record_history(
         self,
         now: datetime,
@@ -704,6 +711,10 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 sell=prices.get("current_sell"),
                 action=str(decision.action),
                 active=not self.settings.simulation,
+                grid_power_w=readings["grid_power_w"],
+                efficiency=self.settings.round_trip_efficiency,
+                wear=self.settings.battery_wear_cost,
+                usable_kwh=self._usable_kwh(readings.get("soc")),
             )
         )
         self.history.schedule_save()
@@ -847,7 +858,9 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             "time_zone": str(dt_util.get_default_time_zone()),
             "entities": self.entity_diagnostics(),
             "sensors": self._own_sensors(),
-            "history": self.history.summary(),
+            "history": self.history.summary(
+                _day_seconds(self.history.savings, dt_util.get_default_time_zone())
+            ),
             "consumption": self.consumption.summary(
                 dt_util.utcnow(), dt_util.get_default_time_zone()
             ),
@@ -915,6 +928,16 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 }
             )
         return rows
+
+
+def _day_seconds(days: dict[str, Any], tz: Any) -> dict[str, float]:
+    """Length of each local day in seconds (23 or 25 hours on DST change days)."""
+    out: dict[str, float] = {}
+    for key in days:
+        start = datetime.combine(date.fromisoformat(key), time(0), tz)
+        end = datetime.combine(date.fromisoformat(key) + timedelta(days=1), time(0), tz)
+        out[key] = (end.astimezone(UTC) - start.astimezone(UTC)).total_seconds()
+    return out
 
 
 def _quarter_starts(now: datetime) -> list[datetime]:

@@ -645,3 +645,26 @@ async def test_planned_versus_actual_is_recorded(hass: HomeAssistant, freezer) -
     assert first["planned_action"] in {"charge", "sell", "idle"}
     assert first["soc_start"] == 40.0
     assert len(today["records"]) == 2  # the finished quarter and the running one
+
+
+async def test_history_from_before_savings_is_kept_without_savings(
+    hass: HomeAssistant, freezer, hass_storage
+) -> None:
+    freezer.move_to(NOW)
+    set_states(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Home", data=entry_data(), version=1, minor_version=1
+    )
+    old_day = {"grid_import_kwh": 5.0, "import_cost_eur": 1.25}
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.history"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.history",
+        "data": {"days": {"2026-12-01": old_day}, "meters": {"import": 100.0}},
+    }
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    history = entry.runtime_data.snapshot_dict()["history"]
+    assert history["days"]["2026-12-01"]["grid_import_kwh"] == 5.0
+    assert "2026-12-01" not in history["savings"]  # not invented for old days

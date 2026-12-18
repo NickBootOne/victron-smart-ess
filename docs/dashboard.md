@@ -82,6 +82,9 @@ view: planning
     a table with a fixed period column.
   - *Measured* values come from the energy meters and battery power. *Calculated* values
     are costs and revenues from the tariff model, plus battery cycles.
+  - *Battery savings (calculated)* for the latest period: saved after wear, trading, own
+    use and battery wear, plus a *Saved* column in the table. How it is calculated, and
+    its limits, is in [Battery savings](savings.md).
 - **Diagnostics** – grouped lists: Victron control, last decision, safety conditions,
   price data and selected entities.
   - Versions and control method.
