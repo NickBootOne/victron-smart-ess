@@ -50,6 +50,7 @@ class Sample:
     grid_power_w: float | None = None  # positive = import
     efficiency: float = 1.0  # round trip
     wear: float = 0.0  # EUR per discharged kWh
+    usable_kwh: float | None = None  # energy in the battery above the house floor
 
 
 class HistoryTracker:
@@ -147,6 +148,7 @@ class HistoryTracker:
                     record["charge_minutes"] += gap / 60
                 elif last.active and last.action == "sell":
                     record["sell_minutes"] += gap / 60
+        self.ledger.seed(sample.usable_kwh)
         self._last = sample
 
     def _book_savings(self, last: Sample, gap: float) -> None:

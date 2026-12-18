@@ -213,3 +213,25 @@ def test_history_restart_after_a_long_downtime_resets_the_basis():
         Sample("2026-12-09", 1_800_000_000.0 + 60, None, None, 0.0, 0.3, 0.3, "idle", True, 0.0)
     )
     assert tracker2.ledger == Ledger(4.0, 0.4)
+
+
+def test_energy_already_in_the_battery_keeps_its_share_unknown():
+    """4 kWh of unknown cost, 4 kWh charged at 0.10, 4 kWh used at 0.40: half is known."""
+    ledger, day = Ledger(), empty_result()
+    ledger.seed(4.0)
+    hour(ledger, day, grid=4000, battery=4000, buy=0.10, sell=0.05)
+    hour(ledger, day, grid=0, battery=-4000, buy=0.40, sell=0.30)
+    assert day["self_use_eur"] == pytest.approx(0.60)
+
+
+def test_seed_only_once_after_a_start_or_reset():
+    ledger = Ledger()
+    ledger.seed(None)
+    assert not ledger.seeded
+    ledger.seed(3.0)
+    ledger.seed(5.0)
+    assert ledger.unknown_kwh == pytest.approx(3.0)
+    ledger.invalidate()
+    ledger.seed(2.0)
+    assert ledger.unknown_kwh == pytest.approx(2.0)
+    assert Ledger.from_dict(ledger.to_dict()) == ledger

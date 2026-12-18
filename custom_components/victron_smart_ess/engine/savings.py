@@ -69,6 +69,8 @@ class Ledger:
     stored_kwh: float = 0.0  # DC side
     stored_eur: float = 0.0
     unknown_kwh: float = 0.0
+    # False until the energy already in the battery is known (see ``seed``).
+    seeded: bool = False
 
     def invalidate(self) -> None:
         """Battery movement unknown (no battery reading, Home Assistant down): start over.
@@ -76,6 +78,20 @@ class Ledger:
         Energy charged before is left out instead of being valued at a stale cost.
         """
         self.stored_kwh = self.stored_eur = self.unknown_kwh = 0.0
+        self.seeded = False
+
+    def seed(self, usable_kwh: float | None) -> None:
+        """After a start or reset: the usable energy already in the battery has no known cost.
+
+        ``usable_kwh`` is the energy above the house floor (from SoC and capacity). It is
+        added once as unknown-cost energy, so discharges exclude its share instead of
+        valuing everything at the cost of what was charged later.
+        """
+        if self.seeded or usable_kwh is None:
+            return
+        tracked = self.stored_kwh + self.unknown_kwh
+        self.unknown_kwh += max(usable_kwh - tracked, 0.0)
+        self.seeded = True
 
     def add(self, day: dict[str, float], step: Interval, *, efficiency: float, wear: float) -> None:
         """Book one interval into ``day`` (a dict with ``RESULT_FIELDS``)."""
@@ -121,11 +137,12 @@ class Ledger:
         day["wear_eur"] += wear * dc_kwh
         day["discharged_kwh"] += dc_kwh
 
-    def to_dict(self) -> dict[str, float]:
+    def to_dict(self) -> dict[str, float | bool]:
         return {
             "stored_kwh": self.stored_kwh,
             "stored_eur": self.stored_eur,
             "unknown_kwh": self.unknown_kwh,
+            "seeded": self.seeded,
         }
 
     @classmethod
@@ -135,6 +152,7 @@ class Ledger:
                 float(data["stored_kwh"]),
                 float(data["stored_eur"]),
                 float(data.get("unknown_kwh", 0.0)),
+                bool(data.get("seeded", True)),
             )
         except AttributeError, KeyError, TypeError, ValueError:
             return cls()

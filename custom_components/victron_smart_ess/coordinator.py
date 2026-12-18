@@ -53,7 +53,7 @@ from .engine.full_charge import (
     taper_quarters,
 )
 from .engine.models import Action, Plan
-from .engine.planner import PlanInput, build_plan, slot_key
+from .engine.planner import PlanInput, build_plan, house_floor, slot_key
 from .engine.settings import ControlMode, InstallationLimits, Settings
 from .engine.tariff import apply_tariff
 from .notifications import Notifier
@@ -651,6 +651,13 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self.consumption.add(now.astimezone(tz), house, pv)
 
+    def _usable_kwh(self, soc: Any) -> float | None:
+        """Energy in the battery above the house floor, or None when unknown."""
+        capacity = self.limits.battery_capacity_kwh
+        if not isinstance(soc, (int, float)) or capacity <= 0:
+            return None
+        return max(float(soc) - house_floor(self.settings), 0.0) / 100 * capacity
+
     def _record_history(
         self,
         now: datetime,
@@ -673,6 +680,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 grid_power_w=readings["grid_power_w"],
                 efficiency=self.settings.round_trip_efficiency,
                 wear=self.settings.battery_wear_cost,
+                usable_kwh=self._usable_kwh(readings.get("soc")),
             )
         )
         self.history.schedule_save()

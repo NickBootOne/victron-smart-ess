@@ -37,7 +37,8 @@ and a profit the next.
 
 - Calculated, not measured. Rounding, meter timing and the efficiency setting all affect
   the result.
-- Energy that was already in the battery when tracking began has no known cost. It is
+- Energy that was already in the battery when tracking began (usable energy above the
+  house floor, from SoC and capacity) has no known cost. Its share of every discharge is
   left out rather than counted as a saving. The same holds for energy charged while no
   price or grid reading was available; using it still empties the battery's stored value,
   so later results keep the right cost.
