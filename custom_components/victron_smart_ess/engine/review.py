@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 # Reasons kept per quarter (the first ones seen).
@@ -83,8 +83,9 @@ class Observation:
     blocked: tuple[str, ...]  # safety or limit codes that blocked the plan
     battery_w: float | None
     soc: float | None
-    seconds: float
+    seconds: float  # since the previous update
     simulation: bool
+    at: datetime | None = None  # moment of this update
 
 
 @dataclass(slots=True)
@@ -95,6 +96,16 @@ class QuarterReview:
     _actions: dict[str, float] = field(default_factory=dict)
     _battery_ws: float = 0.0
     _battery_s: float = 0.0
+    # Action and battery power applied since the previous update: the time until this
+    # update belongs to them, not to the action decided now.
+    _prev: tuple[str, float | None] | None = None
+
+    def _credit(self, applied: tuple[str, float | None], seconds: float) -> None:
+        action, battery_w = applied
+        self._actions[action] = self._actions.get(action, 0.0) + seconds
+        if battery_w is not None:
+            self._battery_ws += battery_w * seconds
+            self._battery_s += seconds
 
     def observe(
         self,
@@ -110,7 +121,16 @@ class QuarterReview:
         """
         finished = None
         key = start.isoformat()
+        step = min(max(seen.seconds, 0.0), MAX_STEP_S)
+        prev = self._prev
         if self.record is None or self.record.start != key:
+            if prev is not None and self.record is not None and seen.at is not None:
+                # Split the interval at the quarter boundary.
+                old_end = datetime.fromisoformat(self.record.end)
+                since = seen.at - timedelta(seconds=step)
+                in_old = min(max((old_end - since).total_seconds(), 0.0), step)
+                self._credit(prev, in_old)
+                step -= in_old
             finished = self._finish()
             action, power, buy, sell = planned
             self.record = QuarterRecord(
@@ -125,12 +145,14 @@ class QuarterReview:
             self._actions = {}
             self._battery_ws = self._battery_s = 0.0
         record = self.record
-        step = min(max(seen.seconds, 0.0), MAX_STEP_S) or 1.0
         action = seen.action if seen.action != "none" else "idle"
-        self._actions[action] = self._actions.get(action, 0.0) + step
-        if seen.battery_w is not None:
-            self._battery_ws += seen.battery_w * step
-            self._battery_s += step
+        if prev is not None and step > 0:
+            self._credit(prev, step)
+        elif not self._actions:
+            # First update of the quarter after a start: a token weight, so the quarter
+            # has an action even if no further update follows.
+            self._credit((action, seen.battery_w), 0.001)
+        self._prev = (action, seen.battery_w)
         if seen.soc is not None:
             record.soc_end = seen.soc
             if record.soc_start is None:
@@ -161,6 +183,7 @@ class QuarterReview:
             "actions": dict(self._actions),
             "battery_ws": self._battery_ws,
             "battery_s": self._battery_s,
+            "prev": None if self._prev is None else list(self._prev),
         }
 
     @classmethod
@@ -171,6 +194,7 @@ class QuarterReview:
                 _actions={str(k): float(v) for k, v in data["actions"].items()},
                 _battery_ws=float(data["battery_ws"]),
                 _battery_s=float(data["battery_s"]),
+                _prev=_prev_from(data.get("prev")),
             )
         except AttributeError, KeyError, TypeError, ValueError:
             return cls()
@@ -193,6 +217,13 @@ class QuarterReview:
         snapshot.actual_action = max(self._actions, key=self._actions.__getitem__)
         snapshot.battery_w = self._battery_ws / self._battery_s if self._battery_s else None
         return snapshot
+
+
+def _prev_from(raw: Any) -> tuple[str, float | None] | None:
+    if not isinstance(raw, list) or len(raw) != 2:
+        return None
+    action, battery = raw
+    return str(action), None if battery is None else float(battery)
 
 
 def summarise(records: list[QuarterRecord]) -> dict[str, Any]:

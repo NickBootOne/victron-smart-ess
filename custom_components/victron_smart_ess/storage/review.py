@@ -74,7 +74,7 @@ class ReviewTracker:
         if quarter is not None:
             done.append(
                 self._review.observe(
-                    quarter[0], quarter[1], planned, Observation(seconds=seconds, **seen)
+                    quarter[0], quarter[1], planned, Observation(seconds=seconds, at=now, **seen)
                 )
             )
         for finished in done:

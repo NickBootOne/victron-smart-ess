@@ -472,7 +472,7 @@ export class VictronSmartEssCard extends LitElement {
     const lang = this.uiLang;
     const plan = d.plan;
     if (this._day === "yesterday") return this._renderYesterday(d);
-    if (!plan || !plan.slots.length) return html`<div class="muted pad">${this.tr("no_prices")}</div>`;
+    if (!plan || !plan.slots.length) return html`${this._daySwitch()}<div class="muted pad">${this.tr("no_prices")}</div>`;
     const slots = this._visibleSlots(d);
     const dayIndex = this._day === "tomorrow" ? 1 : 0;
     const summary = this._day === "both" ? null : plan.days[dayIndex];

@@ -28,6 +28,7 @@ def seen(action="sell", reason="planned_sell", blocked=(), battery_w=-4000.0, so
         soc=soc,
         seconds=kw.get("seconds", 30.0),
         simulation=kw.get("simulation", False),
+        at=kw.get("at"),
     )
 
 
@@ -152,7 +153,8 @@ def test_running_quarter_survives_a_restart():
     review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen("idle", "trading_blocked"))
     restored = QuarterReview.from_dict(review.to_dict())
     # back within the same quarter: the plan, the start SoC and the reasons are kept
-    restored.observe(Q0, Q0 + Q, ("idle", 0, 0.4, 0.4), seen("idle", "trading_blocked"))
+    for _ in range(2):
+        restored.observe(Q0, Q0 + Q, ("idle", 0, 0.4, 0.4), seen("idle", "trading_blocked"))
     done = restored.observe(Q0 + Q, Q0 + 2 * Q, ("idle", 0, None, None), seen("idle"))
     assert done is not None and done.planned_action == "sell" and done.soc_start == 60
     assert done.causes == ["trading_blocked"]
@@ -175,3 +177,43 @@ def test_quarter_is_finished_when_no_plan_follows():
     report = tracker.report(Q0 + Q + timedelta(minutes=1), AMS)
     assert report["today"]["summary"]["quarters"] == 1
     assert len(report["today"]["records"]) == 1  # finished, nothing running
+
+
+def test_time_belongs_to_the_action_that_was_applied():
+    review = QuarterReview()
+    plan = ("charge", 12000, 0.1, 0.1)
+    timeline = [(0, "charge"), (300, "idle"), (310, "charge"), (600, "idle"), (610, "charge")]
+    last = 0
+    for t, action in [*timeline, (890, "charge")]:
+        review.observe(
+            Q0,
+            Q0 + Q,
+            plan,
+            seen(action, battery_w=4000.0, seconds=t - last, at=Q0 + timedelta(seconds=t)),
+        )
+        last = t
+    done = review.observe(
+        Q0 + Q,
+        Q0 + 2 * Q,
+        ("idle", 0, None, None),
+        seen("idle", seconds=10, at=Q0 + Q + timedelta(seconds=0)),
+    )
+    assert done is not None and done.actual_action == "charge" and done.as_planned
+
+
+def test_an_interval_is_split_at_the_quarter_boundary():
+    review = QuarterReview()
+    review.observe(Q0, Q0 + Q, ("idle", 0, 0.3, 0.3), seen("idle", at=Q0))
+    # sell starts 14:00 in: 60 s of selling before the boundary, 240 s after it
+    review.observe(
+        Q0, Q0 + Q, ("idle", 0, 0.3, 0.3), seen("sell", seconds=840, at=Q0 + timedelta(seconds=840))
+    )
+    done = review.observe(
+        Q0 + Q,
+        Q0 + 2 * Q,
+        ("idle", 0, 0.3, 0.3),
+        seen("idle", seconds=300, at=Q0 + Q + timedelta(seconds=240)),
+    )
+    assert done is not None and done.actual_action == "idle"
+    nxt = review.running()
+    assert nxt is not None and nxt.actual_action == "sell"  # 240 s of selling so far
