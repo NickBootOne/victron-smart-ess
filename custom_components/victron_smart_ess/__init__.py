@@ -19,6 +19,7 @@ from .coordinator import VictronSmartEssConfigEntry, VictronSmartEssCoordinator
 from .services import async_setup_services
 from .storage.consumption import ConsumptionTracker
 from .storage.history import HistoryTracker
+from .storage.review import ReviewTracker
 from .storage.settings import SettingsManager
 from .websocket_api import async_register_websocket
 
@@ -99,6 +100,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await SettingsManager(hass, entry.entry_id, limits_from_entry(entry)).async_remove()
     await HistoryTracker(hass, entry.entry_id).async_remove()
     await ConsumptionTracker(hass, entry.entry_id).async_remove()
+    await ReviewTracker(hass, entry.entry_id).async_remove()
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

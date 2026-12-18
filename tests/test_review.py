@@ -1,0 +1,146 @@
+"""Planned versus actual per quarter (issue #23)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from custom_components.victron_smart_ess.engine.review import (
+    MAX_CAUSES,
+    Observation,
+    QuarterRecord,
+    QuarterReview,
+    summarise,
+)
+from custom_components.victron_smart_ess.storage.review import ReviewTracker
+
+from .helpers import AMS
+
+Q0 = datetime(2026, 12, 9, 18, 0, tzinfo=AMS)
+Q = timedelta(minutes=15)
+
+
+def seen(action="sell", reason="planned_sell", blocked=(), battery_w=-4000.0, soc=60.0, **kw):
+    return Observation(
+        action=action,
+        reason=reason,
+        blocked=tuple(blocked),
+        battery_w=battery_w,
+        soc=soc,
+        seconds=kw.get("seconds", 30.0),
+        simulation=kw.get("simulation", False),
+    )
+
+
+def test_quarter_as_planned():
+    review = QuarterReview()
+    assert review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen(soc=60)) is None
+    review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen(soc=58))
+    done = review.observe(Q0 + Q, Q0 + 2 * Q, ("idle", 0, 0.3, 0.3), seen("idle", soc=57))
+    assert done is not None and done.as_planned
+    assert (done.actual_action, done.soc_start, done.soc_end, done.causes) == ("sell", 60, 58, [])
+    assert done.battery_w == -4000
+
+
+def test_plan_is_frozen_at_the_start_of_the_quarter():
+    review = QuarterReview()
+    review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen())
+    review.observe(Q0, Q0 + Q, ("idle", 0, 0.4, 0.4), seen())  # re-planned meanwhile
+    done = review.observe(Q0 + Q, Q0 + 2 * Q, ("idle", 0, None, None), seen("idle"))
+    assert done is not None and done.planned_action == "sell"
+
+
+def test_different_from_the_plan_keeps_the_reasons():
+    review = QuarterReview()
+    review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen())
+    for _ in range(3):
+        review.observe(
+            Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen("idle", "trading_blocked", ["soc_stale"])
+        )
+    done = review.observe(Q0 + Q, Q0 + 2 * Q, ("idle", 0, None, None), seen("idle"))
+    assert done is not None and done.as_planned is False
+    assert done.actual_action == "idle"  # most of the quarter
+    assert done.causes == ["trading_blocked", "soc_stale"]
+
+
+def test_simulation_is_never_as_planned():
+    review = QuarterReview()
+    review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen(simulation=True))
+    done = review.observe(Q0 + Q, Q0 + 2 * Q, ("idle", 0, None, None), seen("idle"))
+    assert done is not None and done.as_planned is False and done.causes == ["simulation"]
+
+
+def test_causes_are_bounded_and_long_gaps_count_little():
+    review = QuarterReview()
+    review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen(seconds=0))
+    for n in range(10):
+        review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen("idle", f"r{n}", seconds=3600))
+    review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen("sell", seconds=30))
+    done = review.observe(Q0 + Q, Q0 + 2 * Q, ("idle", 0, None, None), seen("idle"))
+    assert done is not None and len(done.causes) == MAX_CAUSES and done.actual_action == "idle"
+
+
+def test_none_counts_as_idle_and_unknown_readings_are_kept_unknown():
+    review = QuarterReview()
+    review.observe(
+        Q0, Q0 + Q, ("idle", 0, 0.3, 0.3), seen("none", "mode_off", battery_w=None, soc=None)
+    )
+    done = review.observe(Q0 + Q, Q0 + 2 * Q, ("idle", 0, None, None), seen("idle"))
+    assert done is not None and done.actual_action == "idle"
+    assert done.battery_w is None and done.soc_start is None and done.as_planned
+
+
+def test_record_round_trip_and_summary():
+    record = QuarterRecord(
+        Q0.isoformat(),
+        (Q0 + Q).isoformat(),
+        0.4,
+        0.4,
+        "sell",
+        -4000,
+        "idle",
+        12.0,
+        60,
+        59,
+        causes=["min_sell_soc_reached"],
+    )
+    assert QuarterRecord.from_dict(record.as_dict()) == record
+    ok = QuarterRecord(Q0.isoformat(), Q0.isoformat(), None, None, "idle", 0, "idle")
+    assert summarise([record, ok, record]) == {
+        "quarters": 3,
+        "as_planned": 1,
+        "causes": [("min_sell_soc_reached", 2)],
+    }
+
+
+def test_tracker_keeps_yesterday_and_today_only():
+    tracker = ReviewTracker(None, "entry")
+    now = datetime(2026, 12, 7, 0, 0, tzinfo=AMS)
+    for _ in range(3 * 96 * 2 + 1):  # three days and one update after midnight
+        start = now.replace(minute=now.minute // 15 * 15, second=0)
+        tracker.observe(
+            now,
+            (start, start + Q),
+            ("idle", 0, 0.3, 0.3),
+            {
+                "action": "idle",
+                "reason": "planned",
+                "blocked": (),
+                "battery_w": 0.0,
+                "soc": 50.0,
+                "simulation": False,
+            },
+            AMS,
+        )
+        now += timedelta(minutes=7, seconds=30)
+    report = tracker.report(now, AMS)
+    assert len(report["yesterday"]["records"]) == 96
+    assert report["yesterday"]["summary"] == {"quarters": 96, "as_planned": 96, "causes": []}
+    assert len(report["today"]["records"]) == 1  # the running quarter
+    assert report["today"]["summary"]["quarters"] == 0
+    assert len(tracker.records) <= 2 * 96
+
+
+def test_tracker_skips_quarters_without_a_plan():
+    tracker = ReviewTracker(None, "entry")
+    tracker.observe(Q0, None, ("idle", None, None, None), {}, AMS)
+    assert tracker.report(Q0, AMS)["today"]["records"] == []

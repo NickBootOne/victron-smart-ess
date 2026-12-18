@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
 
 pytest.importorskip("fcntl", reason="Home Assistant test harness needs a POSIX system (runs in CI)")
@@ -16,6 +18,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from custom_components.victron_smart_ess.const import DOMAIN
 from custom_components.victron_smart_ess.diagnostics import async_get_config_entry_diagnostics
 from custom_components.victron_smart_ess.engine.models import Action
+from custom_components.victron_smart_ess.websocket_api import ws_review
 
 from .conftest import DESS, PERMANENT, RAM, SOC, entry_data, set_states
 
@@ -622,3 +625,23 @@ async def test_charge_until_full_needs_the_sensor(hass: HomeAssistant, freezer) 
     )
     assert hass.states.get(switch).state == "unavailable"
     assert entry.runtime_data.snapshot_dict()["full_charge"]["available"] is False
+
+
+async def test_planned_versus_actual_is_recorded(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(NOW)
+    set_states(hass, soc="40")
+    entry = await setup_entry(hass)
+    c = entry.runtime_data
+    for _ in range(32):  # a little more than one quarter, every 30 s
+        freezer.tick(30)
+        await c.async_refresh()
+    connection = MagicMock()
+    ws_review(hass, connection, {"id": 1, "type": f"{DOMAIN}/review", "entry_id": entry.entry_id})
+    connection.send_result.assert_called_once()
+    today = connection.send_result.call_args.args[1]["today"]
+    assert today["summary"]["quarters"] == 1
+    first = today["records"][0]
+    assert first["simulated"] is True and first["causes"] == ["simulation"]
+    assert first["planned_action"] in {"charge", "sell", "idle"}
+    assert first["soc_start"] == 40.0
+    assert len(today["records"]) == 2  # the finished quarter and the running one
