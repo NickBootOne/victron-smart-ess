@@ -386,3 +386,22 @@ def test_normal_setpoint_is_clamped_to_the_installation():
         load=house,
     )
     assert points is not None and points[1][1] < 20.0
+
+
+def test_a_quarter_that_just_reaches_the_floor_is_not_a_shortage():
+    # 4 kW export + 2 kW house for one quarter from 14.94 % ends at 10 %; then a charge.
+    slots = [PlanSlot(p.start, p.end, p.buy, 0.40) for p in day_slots(DAY, [0.45] * 96)]
+    slots[0].action, slots[0].power_w = Action.SELL, -4000
+    slots[1].action, slots[1].power_w = Action.CHARGE, 15000
+    house = {slot.start: Expected(2000.0, 2000.0) for slot in slots[:2]}
+    _reserve_for_house(
+        slots,
+        14.94,
+        settings=settings(min_sell_soc=10.0, battery_floor_soc=10.0),
+        limits=limits(),
+        now=slots[0].start,
+        load=house,
+        bms_w=None,
+        until_full=False,
+    )
+    assert slots[0].action is Action.SELL

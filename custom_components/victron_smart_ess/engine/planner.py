@@ -764,6 +764,39 @@ def _step_with_load(
     return move(normal_w - expected.net_w, house_floor(settings), 100.0)
 
 
+# SoC percent: the forecast is rounded to one decimal.
+SHORT_TOLERANCE = 0.1
+
+
+def _house_short(
+    slot: PlanSlot,
+    level: float,
+    expected: Expected,
+    *,
+    settings: Settings,
+    limits: InstallationLimits,
+    now: datetime,
+) -> bool:
+    """Whether the house has to import in this quarter because the battery runs out.
+
+    ``level`` is the SoC at the start of the quarter. The battery must supply what the
+    house needs above the normal grid setpoint (plus the export of a sell quarter); the
+    house is short only when that is more than the battery holds above the floor.
+    """
+    capacity = limits.battery_capacity_kwh
+    normal = clamp_setpoint(settings.normal_setpoint_w, limits)
+    house_w = expected.net_w - normal
+    if house_w <= 0 or capacity <= 0:
+        return False
+    out_w = house_w
+    if slot.action is Action.SELL:
+        out_w = expected.net_w - slot.power_w  # house plus export
+    hours = min((slot.end - max(slot.start, now)).total_seconds() / 3600, QUARTER_H)
+    one_way = settings.round_trip_efficiency**0.5
+    needed = out_w * hours / 1000 / one_way / capacity * 100
+    return needed > max(level - house_floor(settings), 0.0) + SHORT_TOLERANCE
+
+
 def _reserve_for_house(
     slots: list[PlanSlot],
     soc: float,
@@ -785,7 +818,6 @@ def _reserve_for_house(
     touched.
     """
     wear = settings.battery_wear_cost
-    floor = house_floor(settings)
     for _ in range(sum(1 for s in slots if s.action is Action.SELL)):
         points = _soc_forecast(
             slots, soc, settings, limits, now, until_full=until_full, bms_w=bms_w, load=load
@@ -795,25 +827,21 @@ def _reserve_for_house(
         levels = dict(points[1:])
         since_refill: list[PlanSlot] = []
         victim: PlanSlot | None = None
+        start_level = soc
         for slot in slots:
             if slot.end <= now:
                 continue
             level = levels.get(slot.end)
+            before, start_level = start_level, (level if level is not None else start_level)
             if slot.action is Action.CHARGE or (level is not None and level >= 100):
                 since_refill = []
                 continue
             if slot.action is Action.SELL and slot.override is None:
                 since_refill.append(slot)
             expected = load.get(slot.start)
-            short = (
-                expected is not None
-                # the battery must supply it: the house needs more than normal ESS imports
-                and expected.net_w > clamp_setpoint(settings.normal_setpoint_w, limits)
-                and level is not None
-                and level <= floor
-                and slot.buy is not None
-            )
-            if not short:
+            if expected is None or slot.buy is None:
+                continue
+            if not _house_short(slot, before, expected, settings=settings, limits=limits, now=now):
                 continue
             buy = slot.buy or 0.0
             worth = [s for s in since_refill if (s.sell or 0.0) - wear < buy]
