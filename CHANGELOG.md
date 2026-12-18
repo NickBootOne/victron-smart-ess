@@ -4,6 +4,39 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.17
+
+### Summary
+EN: Smarter planning that learns your household use, plus new views: battery savings, yesterday's plan versus reality, and when the battery will be full or empty.
+NL: Slimmere planning die je huisverbruik leert, plus nieuwe overzichten: wat de accu bespaart, het plan van gisteren tegenover de werkelijkheid, en wanneer de accu vol of leeg is.
+
+### Highlights
+- 🏠 The integration learns your household use per weekday and quarter. The SoC forecast in the chart now goes down when the house uses the battery, and energy is kept for your own evening use instead of being sold too cheaply.
+- ⏱️ The Planning tab shows when the battery is expected to be full or empty.
+- 💶 New on the History tab: what the battery saved per day, week, month and year (trading, own use and battery wear), clearly marked as calculated.
+- 🔍 New "Yesterday" view on the Planning tab: per quarter what was planned and what really happened, with the reason when they differ.
+- 🔋 Charge quarters take into account how much current the BMS allows, and "Charge until completely full" learns how long the last phase takes.
+
+### Added
+- Learned household use (after about a week of data), shown with its status on the Planning tab.
+- Expected time the battery is full or empty, under the chart.
+- Battery savings section and a "Saved" column on the History tab, with a "How is this calculated?" explanation. Periods that were not fully tracked get a `*`.
+- Yesterday / Today / Tomorrow / Both day switch on the Planning tab, with a planned-versus-actual review per quarter and a summary of the reasons for deviations.
+- Click a past quarter to see what really happened in it.
+
+### Changed
+- When the BMS allows less charge current than your charge power (for example a cold battery), the plan counts on less energy per charge quarter and plans more quarters if prices make that worthwhile.
+- "Charge until completely full" no longer plans a fixed hour for the last phase from 100 %; it uses the time measured during earlier full charges.
+- The SoC forecast only counts the rest of the running quarter, so the first step of the line is more accurate.
+- The day switch stays available when there are no current prices, so you can still look at yesterday.
+
+### Safety
+- Learned household use only changes the plan; the battery floor and all Victron and BMS protections stay in charge.
+- Savings and the review are calculation and display only; nothing is written to Victron for them.
+
+### Upgrade notes
+- Household use is learned from the moment you update; the forecast with household use appears after about a week. Battery savings and the Yesterday view start from the update as well.
+
 ## 2026.12.16
 
 ### Summary
