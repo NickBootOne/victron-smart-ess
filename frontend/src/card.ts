@@ -414,10 +414,14 @@ export class VictronSmartEssCard extends LitElement {
     const time = fmtTime(eta.at, this.loc);
     // Same time zone as the clock time shown (the HA profile may use the browser zone).
     const tz = this.loc.timeZone;
-    const sameDay = !d.now || localDate(eta.at, tz) === localDate(d.now, tz);
+    const day = localDate(eta.at, tz);
+    const today = d.now ? localDate(d.now, tz) : day;
+    const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    // Today: the time; tomorrow: "tomorrow 02:15"; later (end of the plan): weekday and time.
+    const when = day === today ? time : day === tomorrow ? this.tr("eta.tomorrow").replace("{time}", time) : fmtDateTime(eta.at, this.loc);
     return html`<div class="eta muted small ${eta.kind}">${this.tr(`eta.${eta.kind}`)
       .replace("{soc}", fmtNumber(eta.soc, 0, "%", this.loc))
-      .replace("{time}", sameDay ? time : this.tr("eta.tomorrow").replace("{time}", time))}</div>`;
+      .replace("{time}", when)}</div>`;
   }
 
   /** Whether the SoC forecast of today and tomorrow follows the learned household use. */
