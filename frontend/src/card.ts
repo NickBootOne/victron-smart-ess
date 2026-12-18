@@ -374,8 +374,19 @@ export class VictronSmartEssCard extends LitElement {
     const full = d.full_charge;
     if (!full) return null;
     if (!full.available) return this.tr("full.setup");
-    if (full.status !== "off") return this.tr(`full.${full.status}`);
-    return full.last_full ? this.tr("full.last").replace("{time}", fmtDateTime(full.last_full, this.loc)) : null;
+    const taper = this._taperText(full.taper_min ?? [], full.taper_quarters);
+    if (full.status !== "off") return [this.tr(`full.${full.status}`), full.status === "active" ? taper : ""].join(" ").trim();
+    return full.last_full ? [this.tr("full.last").replace("{time}", fmtDateTime(full.last_full, this.loc)), taper].join(" ").trim() : null;
+  }
+
+  /** How long the last phase took and how long is planned for it. */
+  private _taperText(measured: number[], quarters: number | undefined): string {
+    if (!quarters) return "";
+    const planned = this.tr("full.taper").replace("{planned}", String(quarters * 15));
+    const last = measured.length ? measured[measured.length - 1] : undefined;
+    return last === undefined
+      ? `${planned} ${this.tr("full.taper_estimate")}`
+      : `${planned} ${this.tr("full.taper_measured").replace("{last}", fmtNumber(last, 0, "", this.loc)).replace("{count}", String(measured.length))}`;
   }
 
   // --------------------------------------------------------------- planning

@@ -25,8 +25,8 @@ Algorithm (per calendar day, or one rolling 24 h window):
    more expensive than buying later (self-use value); on a sunny day self-use charging
    stops at a lower SoC so the solar surplus has room.
 6. Charge until full (optional, see ``engine/full_charge.py``): the first day that can
-   still charge aims at 100 % plus some quarters for the last phase, under the same price
-   rule as step 5.
+   still charge aims at 100 % plus the quarters for the last phase (learned from earlier
+   full charges), under the same price rule as step 5.
 7. Apply manual quarter overrides.
 """
 
@@ -68,6 +68,8 @@ class PlanInput:
     solar_kwh: dict[date, float | None] = field(default_factory=dict)
     # Charge until the BMS reports a full battery (once), instead of to max_charge_soc.
     charge_until_full: bool = False
+    # Quarters planned for the last phase of charging until full (learned, see full_charge).
+    taper_quarters: int = TAPER_QUARTERS
 
 
 # Charges with these reasons are not limited by the solar charge target: they pay off on
@@ -320,7 +322,7 @@ def build_plan(inp: PlanInput) -> Plan:
     if inp.charge_until_full:
         for day in (today, tomorrow):
             full_days.add(day)
-            if can_fill and fill(day, 100.0, TAPER_QUARTERS):
+            if can_fill and fill(day, 100.0, inp.taper_quarters):
                 break
 
     if settings.solar_charging:

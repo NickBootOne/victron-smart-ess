@@ -453,6 +453,10 @@ async def test_charge_until_full_switches_itself_off(
     assert c.settings.control_mode == "auto"
     assert hass.states.get(switch).state == "off"
     assert c.snapshot_dict()["full_charge"]["last_full"] is not None
+    # the last phase ran from the first update charging at 100 % until full (one 30 s step
+    # at 20 A, then 2 minutes at 0 A), learned for next time
+    assert c.settings_manager.runtime["full_charge_taper_min"] == [2.5]
+    assert c.snapshot_dict()["full_charge"]["taper_quarters"] == 1
     assert writes[-1].data["value"] == -30
     assert c.settings.max_charge_soc == 95.0
 

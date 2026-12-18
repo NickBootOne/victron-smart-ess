@@ -95,7 +95,14 @@ export interface Snapshot {
   next_sell?: PlanSlot | null;
   executed?: Record<string, string>;
   /** Charge until full: status and whether the BMS charge current limit is configured. */
-  full_charge?: { available: boolean; status: string; last_full: string | null };
+  full_charge?: {
+    available: boolean;
+    status: string;
+    last_full: string | null;
+    /** Measured last phases (minutes, oldest first) and the quarters planned from them. */
+    taper_min?: number[];
+    taper_quarters?: number;
+  };
 }
 
 export interface CardConfig {

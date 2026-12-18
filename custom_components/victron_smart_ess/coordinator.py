@@ -44,7 +44,13 @@ from .const import (
     VERSION,
 )
 from .engine.decision import Decision, DecisionInput, decide
-from .engine.full_charge import FullChargeStatus, evaluate_full_charge
+from .engine.full_charge import (
+    TOP_SOC,
+    FullChargeStatus,
+    evaluate_full_charge,
+    remember_taper,
+    taper_quarters,
+)
 from .engine.models import Action, Plan
 from .engine.planner import PlanInput, build_plan, slot_key
 from .engine.settings import ControlMode, InstallationLimits, Settings
@@ -132,6 +138,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         self._issues: set[str] = set()
         self._shut_down = False
         self._no_charge_since: datetime | None = None  # BMS allows 0 A since
+        self._top_since: datetime | None = None  # charging at the top SoC since
 
     # ------------------------------------------------------------ lifecycle
     @property
@@ -286,7 +293,27 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             now=now,
         )
         self._no_charge_since = state.zero_since
+        # Measure the last phase: from the top SoC while charging, until the BMS says full.
+        # An interruption (no charging, lower SoC, switch off) discards the measurement.
+        if (
+            state.status is FullChargeStatus.ACTIVE
+            and self.last_action is Action.CHARGE
+            and soc.value is not None
+            and soc.value >= TOP_SOC
+        ):
+            self._top_since = self._top_since or now
+        elif state.status is not FullChargeStatus.FULL:
+            self._top_since = None
         return state.status
+
+    @property
+    def _taper_minutes(self) -> list[float]:
+        stored = self.settings_manager.runtime.get("full_charge_taper_min")
+        return (
+            [float(m) for m in stored if isinstance(m, int | float)]
+            if isinstance(stored, list)
+            else []
+        )
 
     def _read_prices(self, now: datetime) -> tuple[list[Any], dict[str, Any]]:
         state = self.hass.states.get(self.price_entity)
@@ -376,6 +403,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                     solar_kwh=self._read_solar(now, now.astimezone(tz).date()),
                     charge_until_full=full_charge
                     in (FullChargeStatus.ACTIVE, FullChargeStatus.BMS_BLOCKED),
+                    taper_quarters=taper_quarters(self._taper_minutes),
                 )
             )
         except Exception as err:
@@ -472,7 +500,12 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
     def _finish_full_charge(self, now: datetime) -> None:
         """The battery is full: switch off, so the next charge stops at the normal limit."""
         self._no_charge_since = None
-        self.settings_manager.runtime["last_full_charge"] = now.isoformat()
+        runtime = self.settings_manager.runtime
+        runtime["last_full_charge"] = now.isoformat()
+        if self._top_since is not None:
+            minutes = (now - self._top_since).total_seconds() / 60
+            runtime["full_charge_taper_min"] = remember_taper(self._taper_minutes, minutes)
+        self._top_since = None
         try:
             self.settings_manager.update({"charge_until_full": False})
         except SettingsValidationError as err:
@@ -755,6 +788,8 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                     "available": self.charge_limit_configured,
                     "status": str(data.full_charge),
                     "last_full": self.settings_manager.runtime.get("last_full_charge"),
+                    "taper_min": self._taper_minutes,
+                    "taper_quarters": taper_quarters(self._taper_minutes),
                 },
             }
         )
