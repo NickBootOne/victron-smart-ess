@@ -142,6 +142,39 @@ class QuarterReview:
                     record.causes.append(cause)
         return finished
 
+    def finish_if_ended(self, now: datetime) -> QuarterRecord | None:
+        """Finish the running quarter once its end has passed, even without a new one."""
+        if self.record is None or datetime.fromisoformat(self.record.end) > now:
+            return None
+        finished = self._finish()
+        self.record = None
+        self._actions = {}
+        self._battery_ws = self._battery_s = 0.0
+        return finished
+
+    def to_dict(self) -> dict[str, Any] | None:
+        """The running quarter, so a restart within (or after) it loses nothing."""
+        if self.record is None:
+            return None
+        return {
+            "record": self.record.as_dict(),
+            "actions": dict(self._actions),
+            "battery_ws": self._battery_ws,
+            "battery_s": self._battery_s,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any) -> QuarterReview:
+        try:
+            return cls(
+                record=QuarterRecord.from_dict(data["record"]),
+                _actions={str(k): float(v) for k, v in data["actions"].items()},
+                _battery_ws=float(data["battery_ws"]),
+                _battery_s=float(data["battery_s"]),
+            )
+        except AttributeError, KeyError, TypeError, ValueError:
+            return cls()
+
     def _finish(self) -> QuarterRecord | None:
         record = self.record
         if record is None or not self._actions:

@@ -194,6 +194,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             _LOGGER.exception("Restoring the normal setpoint on unload failed")
         self._persist_runtime()
         await self.settings_manager.async_save()
+        await self.review.async_save()
         await super().async_shutdown()
 
     def _schedule_refresh_timer(self) -> None:

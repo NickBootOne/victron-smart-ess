@@ -144,3 +144,34 @@ def test_tracker_skips_quarters_without_a_plan():
     tracker = ReviewTracker(None, "entry")
     tracker.observe(Q0, None, ("idle", None, None, None), {}, AMS)
     assert tracker.report(Q0, AMS)["today"]["records"] == []
+
+
+def test_running_quarter_survives_a_restart():
+    review = QuarterReview()
+    review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen(soc=60))
+    review.observe(Q0, Q0 + Q, ("sell", -4000, 0.4, 0.4), seen("idle", "trading_blocked"))
+    restored = QuarterReview.from_dict(review.to_dict())
+    # back within the same quarter: the plan, the start SoC and the reasons are kept
+    restored.observe(Q0, Q0 + Q, ("idle", 0, 0.4, 0.4), seen("idle", "trading_blocked"))
+    done = restored.observe(Q0 + Q, Q0 + 2 * Q, ("idle", 0, None, None), seen("idle"))
+    assert done is not None and done.planned_action == "sell" and done.soc_start == 60
+    assert done.causes == ["trading_blocked"]
+    assert QuarterReview.from_dict(None).record is None
+    assert QuarterReview.from_dict({"record": "x"}).record is None
+
+
+def test_quarter_is_finished_when_no_plan_follows():
+    tracker = ReviewTracker(None, "entry")
+    data = {
+        "action": "idle",
+        "reason": "planned",
+        "blocked": (),
+        "battery_w": 0.0,
+        "soc": 50.0,
+        "simulation": False,
+    }
+    tracker.observe(Q0, (Q0, Q0 + Q), ("idle", 0, 0.3, 0.3), data, AMS)
+    tracker.observe(Q0 + Q + timedelta(minutes=1), None, ("idle", None, None, None), data, AMS)
+    report = tracker.report(Q0 + Q + timedelta(minutes=1), AMS)
+    assert report["today"]["summary"]["quarters"] == 1
+    assert len(report["today"]["records"]) == 1  # finished, nothing running

@@ -37,6 +37,18 @@ class ReviewTracker:
             except KeyError, TypeError, ValueError:
                 continue
             self.records[record.start] = record
+        self._review = QuarterReview.from_dict(data.get("running"))
+
+    def _data(self) -> dict[str, Any]:
+        return {
+            "records": [r.as_dict() for r in self.records.values()],
+            "running": self._review.to_dict(),
+        }
+
+    async def async_save(self) -> None:
+        """Write now (integration unload), including the running quarter."""
+        if self._store is not None:
+            await self._store.async_save(self._data())
 
     async def async_remove(self) -> None:
         if self._store is not None:
@@ -44,9 +56,7 @@ class ReviewTracker:
 
     def _schedule_save(self) -> None:
         if self._store is not None:
-            self._store.async_delay_save(
-                lambda: {"records": [r.as_dict() for r in self.records.values()]}, 120
-            )
+            self._store.async_delay_save(self._data, 120)
 
     def observe(
         self,
@@ -59,15 +69,20 @@ class ReviewTracker:
         """Add one update. ``quarter`` is (start, end) of the running quarter, if priced."""
         seconds = 0.0 if self._last is None else (now - self._last).total_seconds()
         self._last = now
-        if quarter is None:
-            return
-        finished = self._review.observe(
-            quarter[0], quarter[1], planned, Observation(seconds=seconds, **seen)
-        )
-        if finished is not None:
-            self.records[finished.start] = finished
-            self._prune(now, tz)
-            self._schedule_save()
+        # A quarter whose end has passed is finished, also when no plan follows it.
+        done = [self._review.finish_if_ended(now)]
+        if quarter is not None:
+            done.append(
+                self._review.observe(
+                    quarter[0], quarter[1], planned, Observation(seconds=seconds, **seen)
+                )
+            )
+        for finished in done:
+            if finished is not None:
+                self.records[finished.start] = finished
+        self._prune(now, tz)
+        # Debounced; Home Assistant writes pending data on shutdown, and unload saves.
+        self._schedule_save()
 
     def _prune(self, now: datetime, tz: Any) -> None:
         local = now.astimezone(tz)
