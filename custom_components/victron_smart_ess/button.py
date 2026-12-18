@@ -1,4 +1,4 @@
-"""Buttons: recalculate, reset settings, clear manual overrides."""
+"""Buttons: recalculate, reset settings, clear manual overrides, reset learned use."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ async def async_setup_entry(
             SmartEssButton(coordinator, "recalculate"),
             SmartEssButton(coordinator, "reset_settings"),
             SmartEssButton(coordinator, "clear_overrides"),
+            SmartEssButton(coordinator, "reset_consumption"),
         ]
     )
 
@@ -38,4 +39,6 @@ class SmartEssButton(SmartEssEntity, ButtonEntity):
             self.coordinator.settings_manager.reset_defaults()
         elif self._key == "clear_overrides":
             self.coordinator.settings_manager.clear_overrides()
+        elif self._key == "reset_consumption":
+            self.coordinator.consumption.reset()
         await self.coordinator.async_request_refresh()

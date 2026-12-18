@@ -406,6 +406,21 @@ export class VictronSmartEssCard extends LitElement {
   }
 
   /** Solar-aware charge target of a day; the target and the reason come from the engine. */
+  /** Whether the SoC forecast of today and tomorrow follows the learned household use. */
+  private _forecastLearned(d: Snapshot): boolean {
+    const c = d.consumption;
+    return !!(c && d.settings.consumption_planning && c.ready.weekday && c.ready.weekend);
+  }
+
+  /** While household use is still being learned, say how far it is. */
+  private _consumptionNote(d: Snapshot): string | null {
+    const c = d.consumption;
+    if (!c || !d.settings.consumption_planning || (c.ready.weekday && c.ready.weekend)) return null;
+    const part = (kind: "weekday" | "weekend") =>
+      `${this.tr(`label.${kind}`)} ${c.ready[kind] ? "✓" : `${fmtNumber(c.days[kind], 0, "", this.loc)}/3`}`;
+    return this.tr("consumption.learning").replace("{progress}", `${part("weekday")}, ${part("weekend")}`);
+  }
+
   private _solarNote(day: DaySummary | null | undefined): string | null {
     if (!day?.charge_target_reason || day.charge_target_soc == null) return null;
     return this.tr(`solar.${day.charge_target_reason}`)
@@ -424,6 +439,8 @@ export class VictronSmartEssCard extends LitElement {
     const sellNote = this._sellNote(d);
     const noCharge = this._noChargeNote(summary);
     const solarNote = this._solarNote(summary);
+    const usage = this._consumptionNote(d);
+    const todayUse = this._day === "today" && d.settings.consumption_planning ? d.consumption?.today_kwh : null;
     return html`
       <div class="segmented">
         ${(["today", "tomorrow", "both"] as const).map(
@@ -434,6 +451,7 @@ export class VictronSmartEssCard extends LitElement {
       ${solarNote ? html`<div class="note info">${solarNote}</div>` : nothing}
       ${noCharge ? html`<div class="note">${noCharge}</div>` : nothing}
       ${sellNote ? html`<div class="note info">${sellNote}</div>` : nothing}
+      ${usage ? html`<div class="note info">${usage}</div>` : nothing}
       ${slots.length
         ? html`<div class="chart-wrap">
             ${renderChart({
@@ -452,7 +470,7 @@ export class VictronSmartEssCard extends LitElement {
             ${["charge", "sell", "idle", "blocked", "rejected"].map((k) => html`<span><i class="sw ${k}"></i>${this.tr(`legend.${k}`)}</span>`)}
             <span><i class="ln sell"></i>${this.tr("legend.sell_price")}</span>
             <span><i class="ln thr"></i>${this.tr("label.threshold")}</span>
-            ${plan.soc_forecast ? html`<span><i class="ln soc"></i>${this.tr("label.forecast")}</span>` : nothing}
+            ${plan.soc_forecast ? html`<span><i class="ln soc"></i>${this.tr(this._forecastLearned(d) ? "label.forecast_learned" : "label.forecast")}</span>` : nothing}
             <span><i class="sw exec"></i>${this.tr("label.executed")}</span>
           </div>`
         : html`<div class="muted pad">${this.tr("tomorrow_unavailable")}</div>`}
@@ -473,6 +491,7 @@ export class VictronSmartEssCard extends LitElement {
               ${this._metric(this.tr("label.charge_time"), fmtQuarters(summary.charge_quarters, this.loc), "charge")}
               ${this._metric(this.tr("label.sell_time"), fmtQuarters(summary.sell_quarters, this.loc), "sell")}
               ${this._metric(this.tr("label.margin_plan"), fmtEuro(summary.expected_margin_eur, this.loc))}
+              ${todayUse != null ? this._metric(this.tr("label.expected_use"), fmtNumber(todayUse, 1, "kWh", this.loc)) : nothing}
               ${summary.charge_target_soc != null
                 ? html`${summary.expected_solar_kwh != null ? this._metric(this.tr("label.expected_solar"), fmtNumber(summary.expected_solar_kwh, 1, "kWh", this.loc)) : nothing}
                   ${this._metric(this.tr("label.charge_target"), fmtNumber(summary.charge_target_soc, 0, "%", this.loc))}`

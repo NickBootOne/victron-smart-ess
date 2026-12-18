@@ -111,6 +111,9 @@ class Settings:
     # One-time: charge quarters continue until the BMS allows no more current, then the
     # switch turns itself off (engine/full_charge.py)
     charge_until_full: bool = False
+    # Learned household use (engine/consumption.py): SoC forecast and reserve before selling
+    consumption_planning: bool = True
+    battery_floor_soc: float = 10.0  # the battery does not discharge below this (ESS minimum)
     # Power (grid setpoints in W, positive = import)
     normal_setpoint_w: int = -30
     charge_power_w: int = 8000
@@ -234,6 +237,7 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "solar_daytime_use_kwh": (0, 200),
     "solar_min_charge_soc": (0, 100),
     "solar_fill_min_margin": (0.0, 1.0),
+    "battery_floor_soc": (0, 100),
     "normal_setpoint_w": (-10000, 10000),
     "charge_power_w": (0, 100000),
     "charge_house_load_w": (0, 50000),

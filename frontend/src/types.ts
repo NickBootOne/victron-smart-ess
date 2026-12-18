@@ -75,6 +75,12 @@ export interface Snapshot {
     age_s: number | null;
     available: boolean;
   }[];
+  /** Learned household use: whether each day type is ready, data basis, today's total. */
+  consumption?: {
+    ready: { weekday: boolean; weekend: boolean };
+    days: { weekday: number; weekend: number };
+    today_kwh: number | null;
+  };
   /** Entity IDs of the integration's own sensors by key, for the more-info dialog. */
   sensors?: Record<string, string>;
   history: { days: Record<string, Record<string, number>>; fields: string[] };

@@ -427,6 +427,9 @@
       },
       "clear_overrides": {
         "name": "Handmatige kwartieraanpassingen wissen"
+      },
+      "reset_consumption": {
+        "name": "Geleerd huisverbruik wissen"
       }
     }
   },

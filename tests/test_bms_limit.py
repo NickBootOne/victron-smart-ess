@@ -35,7 +35,7 @@ def test_lower_bms_limit_plans_more_quarters():
 
 def test_soc_forecast_follows_the_bms_limit():
     plan = plan_for(winter_prices(), DARK, solar_charging=True, bms_charge_w=3500)
-    step = plan.soc_forecast[1][1] - plan.soc_forecast[0][1]
+    step = plan.soc_forecast[2][1] - plan.soc_forecast[1][1]  # first full quarter
     assert step == pytest.approx(3.5 * 0.25 * 0.9**0.5 / 32 * 100, abs=0.1)
 
 
