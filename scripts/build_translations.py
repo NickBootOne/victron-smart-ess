@@ -112,8 +112,8 @@ ROLE_TEXT = {
     "charge_current_limit": (
         "BMS charge current limit (CCL)",
         "BMS laadstroomlimiet (CCL)",
-        "Optional · read · `sensor`, A. Maximum charge current the BMS allows; 0 A means the battery is full. Needed for the switch 'Charge until completely full'. With several batteries, select the sensor of each battery. The BMS always stays in charge.",
-        "Optioneel · lezen · `sensor`, A. Maximale laadstroom die de BMS toelaat; 0 A betekent dat de accu vol is. Nodig voor de schakelaar 'Laden tot echt vol'. Kies bij meerdere accu's de sensor van iedere accu. De BMS blijft altijd leidend.",
+        "Optional · read · `sensor`, A. Maximum charge current the BMS allows; 0 A means the battery is full. Used for planning and for the switch 'Charge until completely full'. With several batteries, select the sensor of each battery. The BMS always stays in charge.",
+        "Optioneel · lezen · `sensor`, A. Maximale laadstroom die de BMS toelaat; 0 A betekent dat de accu vol is. Gebruikt voor de planning en voor de schakelaar 'Laden tot echt vol'. Kies bij meerdere accu's de sensor van iedere accu. De BMS blijft altijd leidend.",
     ),
     "discharge_current_limit": (
         "BMS discharge current limit (DCL)",
@@ -124,8 +124,8 @@ ROLE_TEXT = {
     "battery_voltage": (
         "Battery voltage",
         "Accuspanning",
-        "Optional · read · `sensor`, V. Converts CCL/DCL into watts for display.",
-        "Optioneel · lezen · `sensor`, V. Rekent CCL/DCL om naar watt voor weergave.",
+        "Optional · read · `sensor`, V. Converts CCL/DCL into watts, for the card and for planning.",
+        "Optioneel · lezen · `sensor`, V. Rekent CCL/DCL om naar watt, voor de kaart en de planning.",
     ),
     "battery_temperature": (
         "Battery temperature",
