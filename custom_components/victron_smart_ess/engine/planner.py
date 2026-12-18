@@ -731,32 +731,32 @@ def _step_with_load(
     capacity: float,
     bms_w: int | None,
 ) -> float:
-    """SoC after one quarter: the battery takes ``grid setpoint - net load`` (AC side)."""
+    """SoC after one quarter: the battery takes ``grid setpoint - net load`` (AC side).
+
+    A charge quarter below its limit and a sell quarter above the sell minimum use their
+    planned setpoint. Every other quarter, and a charge or sell quarter whose limit is
+    reached (``decide()`` then falls back to normal ESS), runs normal ESS with the normal
+    grid setpoint: solar surplus fills up to 100 %, the house drains down to the floor.
+    """
     one_way = settings.round_trip_efficiency**0.5
-    setpoint = slot.power_w if slot.action in (Action.CHARGE, Action.SELL) else 0
-    battery_ac = setpoint - expected.net_w
-    if slot.action is Action.CHARGE and bms_w is not None:
-        battery_ac = min(battery_ac, bms_w)
-    if battery_ac >= 0:
-        # Charging (or solar surplus): up to the charge limit; idle solar fills to 100 %.
-        top = limit if slot.action is Action.CHARGE else 100.0
-        if level >= top:
+
+    def move(ac_w: float, low: float, high: float) -> float:
+        if ac_w >= 0:
+            if level >= high:
+                return level
+            return min(level + ac_w * QUARTER_H / 1000 * one_way / capacity * 100, high)
+        if level <= low:
             return level
-        return min(level + battery_ac * QUARTER_H / 1000 * one_way / capacity * 100, top)
-    floor = house_floor(settings)
-    if slot.action is Action.SELL:
-        if level > settings.min_sell_soc:
-            return max(
-                level + battery_ac * QUARTER_H / 1000 / one_way / capacity * 100,
-                settings.min_sell_soc,
-            )
-        # Selling stops at the sell minimum; normal ESS then supplies the house.
-        battery_ac = -expected.net_w
-        if battery_ac >= 0:
-            return min(level + battery_ac * QUARTER_H / 1000 * one_way / capacity * 100, 100.0)
-    if level <= floor:
-        return level
-    return max(level + battery_ac * QUARTER_H / 1000 / one_way / capacity * 100, floor)
+        return max(level + ac_w * QUARTER_H / 1000 / one_way / capacity * 100, low)
+
+    if slot.action is Action.CHARGE and level < limit:
+        charge = slot.power_w - expected.net_w
+        if bms_w is not None:
+            charge = min(charge, bms_w)
+        return move(charge, house_floor(settings), limit)
+    if slot.action is Action.SELL and level > settings.min_sell_soc:
+        return move(slot.power_w - expected.net_w, settings.min_sell_soc, 100.0)
+    return move(settings.normal_setpoint_w - expected.net_w, house_floor(settings), 100.0)
 
 
 def _reserve_for_house(

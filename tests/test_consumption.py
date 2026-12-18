@@ -22,6 +22,7 @@ from custom_components.victron_smart_ess.engine.models import Action, PlanSlot
 from custom_components.victron_smart_ess.engine.planner import (
     PlanInput,
     _reserve_for_house,
+    _soc_forecast,
     build_plan,
 )
 from custom_components.victron_smart_ess.engine.settings import Strategy
@@ -318,3 +319,25 @@ def test_solar_refill_ends_the_need_for_earlier_sells():
         until_full=False,
     )
     assert slots[0].action is Action.SELL
+
+
+def test_idle_quarters_use_the_normal_setpoint():
+    # +3 kW normal setpoint covers a 3 kW net load: the battery stays where it is.
+    p = plan(sell_quarters=0, normal_setpoint_w=3000)
+    assert {v for _, v in p.soc_forecast} == {40.0}
+
+
+def test_solar_keeps_filling_after_the_charge_limit():
+    slots = [PlanSlot(p.start, p.end, p.buy, 0.40) for p in day_slots(DAY, [0.20] * 96)]
+    for slot in slots[:8]:
+        slot.action, slot.power_w = Action.CHARGE, 15000
+    sun = {slot.start: Expected(500.0, -8000.0) for slot in slots[:8]}
+    points = _soc_forecast(
+        slots,
+        80.0,
+        settings(max_charge_soc=80.0),
+        limits(),
+        slots[0].start,
+        load=sun,
+    )
+    assert points is not None and points[8][1] == 100.0
