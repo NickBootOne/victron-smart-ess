@@ -19,6 +19,15 @@ export interface PlanSlot {
   charge_limit_soc?: number | null;
 }
 
+export interface DaySavings {
+  trading_eur: number;
+  self_use_eur: number;
+  wear_eur: number;
+  net_eur: number;
+  discharged_kwh: number;
+  complete: boolean;
+}
+
 export interface DaySummary {
   date: string;
   complete: boolean;
@@ -84,7 +93,12 @@ export interface Snapshot {
   };
   /** Entity IDs of the integration's own sensors by key, for the more-info dialog. */
   sensors?: Record<string, string>;
-  history: { days: Record<string, Record<string, number>>; fields: string[] };
+  history: {
+    days: Record<string, Record<string, number>>;
+    fields: string[];
+    /** Calculated battery savings per local day; missing for days before tracking. */
+    savings?: Record<string, DaySavings | null>;
+  };
   now?: string;
   decision?: {
     action: Action;

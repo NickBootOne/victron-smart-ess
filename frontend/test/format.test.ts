@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregateHistory, localDate, periodKey, priceScale, slotCategory, slotKey, yFor } from "../src/format";
+import { aggregateHistory, aggregateSavings, localDate, periodKey, priceScale, slotCategory, slotKey, yFor } from "../src/format";
 import { STRINGS, CODES } from "../src/localize";
 import { SETTINGS, changePayload } from "../src/settings-schema";
 import type { PlanSlot } from "../src/types";
@@ -112,5 +112,16 @@ describe("settings payloads", () => {
   it("integer steps are rounded", () => {
     const q = SETTINGS.find((s) => s.key === "charge_quarters")!;
     expect(changePayload(q, "15.6")).toEqual({ charge_quarters: 16 });
+  });
+});
+
+describe("aggregateSavings", () => {
+  const day = (net: number, complete = true) => ({ trading_eur: net / 2, self_use_eur: net / 2, wear_eur: 0, net_eur: net, complete });
+
+  it("adds days per month and carries incomplete days", () => {
+    const out = aggregateSavings({ "2026-12-01": day(1), "2026-12-02": day(2, false), "2027-01-01": day(4), "2026-11-30": null }, "month");
+    expect(out.get("2026-12")).toMatchObject({ net_eur: 3, complete: false });
+    expect(out.get("2027-01")).toMatchObject({ net_eur: 4, complete: true });
+    expect(out.has("2026-11")).toBe(false); // a day without savings data stays unknown
   });
 });

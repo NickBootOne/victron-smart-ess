@@ -9,7 +9,7 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { renderChart } from "./chart";
 import "./editor";
 import {
-  aggregateHistory,
+  aggregateHistory, aggregateSavings, periodKey, type PeriodSavings,
   fmtDateTime,
   fmtEuro,
   fmtLongDate,
@@ -665,6 +665,14 @@ export class VictronSmartEssCard extends LitElement {
       { key: "export_revenue_eur", label: "hist.revenue", unit: "€", digits: 2, kind: "calc" },
     ];
     const latest = rows[0];
+    const savings = aggregateSavings(d.history?.savings ?? {}, this._period);
+    // The running period is never complete yet; that is not a gap in the data.
+    const current = d.now ? periodKey(localDate(d.now, d.time_zone), this._period) : "";
+    const saved = (key: string) => {
+      const s = savings.get(key);
+      const mark = s && !s.complete && key !== current;
+      return s ? html`${fmtNumber(s.net_eur, 2, "", this.loc)}${mark ? html`<span class="muted">*</span>` : nothing}` : html`<span class="muted">–</span>`;
+    };
     const cycles = (v: Record<string, number>) => (capacity ? fmtNumber((v.battery_discharged_kwh ?? 0) / capacity, 2, "", this.loc) : "–");
     return html`
       <div class="segmented">
@@ -686,23 +694,44 @@ export class VictronSmartEssCard extends LitElement {
                 ${this._metric(this.tr("hist.cycles"), cycles(latest.values), "calc")}
               </div>
             </section>
+            ${this._savingsSection(savings.get(latest.key), fmtPeriodKey(latest.key, this._period, this.loc), latest.key === current)}
             <div class="table-wrap"><table class="history">
               <thead>
                 <tr><th class="sticky">${this.tr("hist.period")}</th>
                   ${cols.map((c) => html`<th class=${c.kind}>${this.tr(c.label)}<span class="unit">${c.unit}</span></th>`)}
-                  <th class="calc">${this.tr("hist.cycles")}</th></tr>
+                  <th class="calc">${this.tr("hist.cycles")}</th>
+                  <th class="calc">${this.tr("hist.saved")}<span class="unit">€</span></th></tr>
               </thead>
               <tbody>
                 ${rows.map(
                   (row) => html`<tr><td class="sticky">${fmtPeriodKey(row.key, this._period, this.loc)}</td>
                     ${cols.map((c) => html`<td>${fmtNumber(row.values[c.key], c.digits, "", this.loc)}</td>`)}
-                    <td>${cycles(row.values)}</td></tr>`,
+                    <td>${cycles(row.values)}</td>
+                    <td>${saved(row.key)}</td></tr>`,
                 )}
               </tbody></table></div>
             <div class="legend"><span><i class="sw measured"></i>${this.tr("history.measured")}</span><span><i class="sw calc"></i>${this.tr("history.calculated")}</span></div>`
         : html`<div class="muted pad">${this.tr("history.empty")}</div>`}
       <div class="note info">${this.tr("history.note")}</div>
     `;
+  }
+
+  /** Calculated battery savings for the latest period, with how it is calculated. */
+  private _savingsSection(s: PeriodSavings | undefined, period: string, running: boolean): TemplateResult {
+    return html`<section>
+      <h3>${this.tr("savings.title")} · ${period}</h3>
+      ${s
+        ? html`<div class="grid flow">
+            ${this._metric(this.tr("savings.net"), fmtEuro(s.net_eur, this.loc), "calc")}
+            ${this._metric(this.tr("savings.trading"), fmtEuro(s.trading_eur, this.loc), "calc")}
+            ${this._metric(this.tr("savings.self_use"), fmtEuro(s.self_use_eur, this.loc), "calc")}
+            ${this._metric(this.tr("savings.wear"), fmtEuro(-s.wear_eur, this.loc), "calc")}
+          </div>
+          ${running ? html`<div class="muted small">${this.tr("savings.so_far")}</div>` : s.complete ? nothing : html`<div class="muted small">* ${this.tr("savings.incomplete")}</div>`}`
+        : html`<div class="muted small">${this.tr("savings.none")}</div>`}
+      <details class="explain"><summary class="muted small">${this.tr("savings.how")}</summary>
+        <div class="muted small">${this.tr("savings.method")}</div></details>
+    </section>`;
   }
 
   // ------------------------------------------------------------ diagnostics

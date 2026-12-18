@@ -3,6 +3,10 @@
 Only measured data is recorded; costs and revenues are *calculated* from measured meter
 deltas and the price of the quarter in which they occurred. Values are labelled as such in
 the UI. Grid import/export are site totals and are NOT attributed to the battery.
+
+Battery savings (issue #3) are calculated separately per day by ``engine/savings.py`` and
+kept under ``savings``. Days recorded before that existed have no savings entry, so they
+show as unknown instead of 0.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN
+from ..engine.savings import Interval, Ledger, day_summary, empty_result
 
 HISTORY_VERSION = 1
 MAX_DAYS = 800
@@ -42,6 +47,9 @@ class Sample:
     sell: float | None
     action: str  # executed action ("charge", "sell", "idle", "none")
     active: bool  # hardware actually controlled (not simulation)
+    grid_power_w: float | None = None  # positive = import
+    efficiency: float = 1.0  # round trip
+    wear: float = 0.0  # EUR per discharged kWh
 
 
 class HistoryTracker:
@@ -52,6 +60,8 @@ class HistoryTracker:
         self.days: dict[str, dict[str, float]] = {}
         self._last: Sample | None = None
         self._meters: dict[str, float] = {}
+        self.savings: dict[str, dict[str, float]] = {}
+        self.ledger = Ledger()
 
     async def async_load(self) -> None:
         if self._store is None:
@@ -61,10 +71,25 @@ class HistoryTracker:
             k: {f: float(v.get(f, 0.0)) for f in FIELDS} for k, v in data.get("days", {}).items()
         }
         self._meters = {k: float(v) for k, v in data.get("meters", {}).items()}
+        empty = empty_result()
+        for day, raw in (data.get("savings") or {}).items():
+            try:
+                self.savings[day] = {f: float(raw.get(f, 0.0)) for f in empty}
+            except AttributeError, TypeError, ValueError:
+                continue
+        self.ledger = Ledger.from_dict(data.get("ledger"))
 
     def schedule_save(self) -> None:
         if self._store is not None:
-            self._store.async_delay_save(lambda: {"days": self.days, "meters": self._meters}, 60)
+            self._store.async_delay_save(
+                lambda: {
+                    "days": self.days,
+                    "meters": self._meters,
+                    "savings": self.savings,
+                    "ledger": self.ledger.to_dict(),
+                },
+                60,
+            )
 
     async def async_remove(self) -> None:
         if self._store is not None:
@@ -100,6 +125,7 @@ class HistoryTracker:
         last = self._last
         if last is not None:
             gap = sample.timestamp - last.timestamp
+            self._book_savings(last, gap)
             if 0 < gap <= MAX_INTEGRATION_GAP_S:
                 if last.battery_power_w is not None:
                     energy = last.battery_power_w * gap / 3_600_000
@@ -113,6 +139,32 @@ class HistoryTracker:
                     record["sell_minutes"] += gap / 60
         self._last = sample
 
-    def summary(self) -> dict[str, Any]:
+    def _book_savings(self, last: Sample, gap: float) -> None:
+        """Book the interval since ``last`` into the savings of the day it started."""
+        if last.day not in self.savings:
+            self.savings[last.day] = empty_result()
+            for old in sorted(self.savings)[:-MAX_DAYS]:
+                del self.savings[old]
+        self.ledger.add(
+            self.savings[last.day],
+            Interval(
+                seconds=gap,
+                grid_w=last.grid_power_w,
+                battery_dc_w=last.battery_power_w,
+                buy=last.buy,
+                sell=last.sell,
+                selling=last.active and last.action == "sell",
+            ),
+            efficiency=last.efficiency,
+            wear=last.wear,
+        )
+
+    def summary(self, day_seconds: dict[str, float] | None = None) -> dict[str, Any]:
+        """Daily records and savings; ``day_seconds`` gives the length of DST days."""
         days = {k: {f: round(v, 4) for f, v in rec.items()} for k, rec in sorted(self.days.items())}
-        return {"days": days, "fields": list(FIELDS)}
+        lengths = day_seconds or {}
+        savings = {
+            k: day_summary(rec, seconds=lengths.get(k, 86_400.0))
+            for k, rec in sorted(self.savings.items())
+        }
+        return {"days": days, "fields": list(FIELDS), "savings": savings}

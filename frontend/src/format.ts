@@ -218,6 +218,35 @@ export function aggregateHistory(
   return [...buckets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, values]) => ({ key, values }));
 }
 
+export interface PeriodSavings {
+  key: string;
+  trading_eur: number;
+  self_use_eur: number;
+  wear_eur: number;
+  net_eur: number;
+  complete: boolean;
+}
+
+/** Battery savings per period; a period is complete only when every day is. */
+export function aggregateSavings(
+  days: Record<string, { trading_eur: number; self_use_eur: number; wear_eur: number; net_eur: number; complete: boolean } | null>,
+  period: Period,
+): Map<string, PeriodSavings> {
+  const out = new Map<string, PeriodSavings>();
+  for (const [day, s] of Object.entries(days)) {
+    if (!s) continue;
+    const key = periodKey(day, period);
+    const b = out.get(key) ?? { key, trading_eur: 0, self_use_eur: 0, wear_eur: 0, net_eur: 0, complete: true };
+    b.trading_eur += s.trading_eur;
+    b.self_use_eur += s.self_use_eur;
+    b.wear_eur += s.wear_eur;
+    b.net_eur += s.net_eur;
+    b.complete = b.complete && s.complete;
+    out.set(key, b);
+  }
+  return out;
+}
+
 export function periodKey(day: string, period: Period): string {
   if (period === "day") return day;
   if (period === "month") return day.slice(0, 7);
