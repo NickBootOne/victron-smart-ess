@@ -608,9 +608,14 @@ export class VictronSmartEssCard extends LitElement {
     `;
   }
 
-  private _renderSlotDetail(d: Snapshot, s: PlanSlot, slots: PlanSlot[]): TemplateResult {
+  private _renderSlotDetail(d: Snapshot, slot: PlanSlot, slots: PlanSlot[]): TemplateResult {
     const lang = this.uiLang;
-    const key = slotKey(s.start);
+    const key = slotKey(slot.start);
+    const record = this._reviewRecord(key);
+    // A finished quarter is shown with the plan it was reviewed against (frozen at its
+    // start); the live plan no longer plans past quarters.
+    const s: PlanSlot =
+      record && slot.past ? { ...slot, action: record.planned_action, power_w: record.planned_power_w ?? 0 } : slot;
     const executed = d.executed?.[key];
     const index = slots.findIndex((x) => slotKey(x.start) === key);
     const stepTo = (delta: number): void => {
@@ -626,7 +631,7 @@ export class VictronSmartEssCard extends LitElement {
           <span class="pill ${s.action}">${this.tr(`label.planned`)}: ${this.tr(`action.${s.action}`)}</span>
           ${executed ? html`<span class="pill ${executed}">${this.tr("label.executed")}: ${this.tr(`action.${executed}`)}</span>` : nothing}
         </div>
-        ${this._actualLine(this._reviewRecord(key))}
+        ${this._actualLine(record)}
         <div class="grid">
           ${this._metric(this.tr("label.buy"), fmtPrice(s.buy, this.loc))}
           ${this._metric(this.tr("label.sell"), fmtPrice(s.sell, this.loc))}
