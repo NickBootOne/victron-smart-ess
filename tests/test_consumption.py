@@ -359,3 +359,15 @@ def test_running_quarter_counts_only_its_remaining_part():
     points = _soc_forecast(slots[:1], 22.0, settings(), limits(), one_minute_left, load=load_)
     # 4 kW for 1 minute: 0.067 kWh / sqrt(0.9) of 32 kWh = 0.2 %
     assert points is not None and points[1][1] == pytest.approx(21.8, abs=0.05)
+
+
+def test_no_shortage_when_the_normal_setpoint_covers_the_house():
+    p = plan(
+        soc=35.0,
+        normal_setpoint_w=3000,
+        min_sell_soc=30.0,
+        restart_sell_soc=32.0,
+        battery_floor_soc=30.0,
+    )
+    assert reserved(p) == []
+    assert sells(p)

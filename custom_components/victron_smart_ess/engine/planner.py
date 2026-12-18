@@ -805,7 +805,7 @@ def _reserve_for_house(
             expected = load.get(slot.start)
             short = (
                 expected is not None
-                and expected.net_w > 0
+                and expected.net_w > settings.normal_setpoint_w  # the battery must supply it
                 and level is not None
                 and level <= floor
                 and slot.buy is not None
