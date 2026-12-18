@@ -437,7 +437,14 @@ def build_plan(inp: PlanInput) -> Plan:
     load = inp.expected_load if settings.consumption_planning else {}
     if load and strategy is Strategy.BALANCED and inp.soc is not None:
         _reserve_for_house(
-            slots, inp.soc, settings=settings, limits=limits, now=now, load=load, bms_w=bms_w
+            slots,
+            inp.soc,
+            settings=settings,
+            limits=limits,
+            now=now,
+            load=load,
+            bms_w=bms_w,
+            until_full=inp.charge_until_full,
         )
 
     if strategy is Strategy.MANUAL:
@@ -761,58 +768,55 @@ def _reserve_for_house(
     now: datetime,
     load: dict[datetime, Expected],
     bms_w: int | None,
+    until_full: bool,
 ) -> None:
-    """Drop automatic sells whose energy the house needs before the next charge.
+    """Drop automatic sells whose energy the house needs before the next refill.
 
-    Simulates the SoC with the learned load. Where the battery would run down to
-    ``battery_floor_soc`` (the house then buys from the grid), the automatic sells since
-    the last charge before that moment are candidates; the cheapest one is dropped when
-    buying the energy back then costs more than it sold for. Repeats until no sell is
-    worth dropping. Manual sells are never touched.
+    Uses the same SoC forecast as the chart. Where the battery would run down to the
+    household floor (the house then buys from the grid), the automatic sells since the
+    battery was last refilled (a charge quarter, or solar surplus up to 100 %) are
+    candidates; the cheapest one is dropped when buying the energy back then costs more
+    than it sold for. Repeats until no sell is worth dropping. Manual sells are never
+    touched.
     """
-    capacity = limits.battery_capacity_kwh
-    if capacity <= 0:
-        return
     wear = settings.battery_wear_cost
+    floor = house_floor(settings)
     for _ in range(sum(1 for s in slots if s.action is Action.SELL)):
-        level = soc
-        since_charge: list[PlanSlot] = []
-        dropped = False
+        points = _soc_forecast(
+            slots, soc, settings, limits, now, until_full=until_full, bms_w=bms_w, load=load
+        )
+        if points is None:
+            return
+        levels = dict(points[1:])
+        since_refill: list[PlanSlot] = []
+        victim: PlanSlot | None = None
         for slot in slots:
             if slot.end <= now:
                 continue
-            limit = slot.charge_limit_soc or settings.max_charge_soc
+            level = levels.get(slot.end)
+            if slot.action is Action.CHARGE or (level is not None and level >= 100):
+                since_refill = []
+                continue
+            if slot.action is Action.SELL and slot.override is None:
+                since_refill.append(slot)
             expected = load.get(slot.start)
-            if expected is None:
-                continue
-            if slot.action is Action.CHARGE:
-                since_charge = []
-            elif slot.action is Action.SELL and slot.override is None:
-                since_charge.append(slot)
-            level = _step_with_load(
-                slot,
-                level,
-                limit=limit,
-                expected=expected,
-                settings=settings,
-                capacity=capacity,
-                bms_w=bms_w,
-            )
             short = (
-                slot.action is not Action.CHARGE
+                expected is not None
                 and expected.net_w > 0
-                and level <= house_floor(settings)
+                and level is not None
+                and level <= floor
+                and slot.buy is not None
             )
-            if not short or slot.buy is None:
+            if not short:
                 continue
-            worth = [s for s in since_charge if (s.sell or 0.0) - wear < slot.buy]
+            buy = slot.buy or 0.0
+            worth = [s for s in since_refill if (s.sell or 0.0) - wear < buy]
             if worth:
                 victim = min(worth, key=lambda s: (s.sell or 0.0, s.start))
-                victim.action = Action.IDLE
-                victim.reasons = [r for r in victim.reasons if r != "trade_margin_ok"]
-                victim.rejected.append("reserve_for_house")
-                victim.power_w = settings.normal_setpoint_w
-                dropped = True
                 break
-        if not dropped:
+        if victim is None:
             return
+        victim.action = Action.IDLE
+        victim.reasons = [r for r in victim.reasons if r != "trade_margin_ok"]
+        victim.rejected.append("reserve_for_house")
+        victim.power_w = settings.normal_setpoint_w

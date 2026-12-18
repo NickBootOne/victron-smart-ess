@@ -273,9 +273,48 @@ def test_reserve_uses_the_bms_charge_cap():
             now=slots[0].start,
             load=expected,
             bms_w=bms_w,
+            until_full=False,
         )
         return slots[4]
 
     assert run(None).action is Action.SELL  # 4 strong charge quarters cover the house
     kept = run(1000)  # the BMS only takes 1 kW: the house runs short right after the sell
     assert kept.action is Action.IDLE and "reserve_for_house" in kept.rejected
+
+
+def test_reserve_follows_the_plain_forecast_where_nothing_is_learned():
+    # Only quarters after the charges have a learned value (e.g. weekend not learned yet).
+    slots = [PlanSlot(p.start, p.end, p.buy, 0.40) for p in day_slots(DAY, [0.45] * 96)]
+    for slot in slots[:4]:
+        slot.action, slot.power_w = Action.CHARGE, 15000
+    slots[4].action, slots[4].power_w = Action.SELL, -4000
+    expected = {slot.start: Expected(2000.0, 2000.0) for slot in slots[4:10]}
+    _reserve_for_house(
+        slots,
+        10.0,
+        settings=settings(min_sell_soc=10.0, battery_floor_soc=10.0),
+        limits=limits(),
+        now=slots[0].start,
+        load=expected,
+        bms_w=None,
+        until_full=False,
+    )
+    assert slots[4].action is Action.SELL
+
+
+def test_solar_refill_ends_the_need_for_earlier_sells():
+    slots = [PlanSlot(p.start, p.end, p.buy, 0.40) for p in day_slots(DAY, [0.45] * 96)]
+    slots[0].action, slots[0].power_w = Action.SELL, -4000
+    sun = {slot.start: Expected(500.0, -8000.0) for slot in slots[1:40]}  # refills to 100 %
+    evening = {slot.start: Expected(3000.0, 3000.0) for slot in slots[40:96]}
+    _reserve_for_house(
+        slots,
+        20.0,
+        settings=settings(min_sell_soc=10.0, battery_floor_soc=10.0),
+        limits=limits(),
+        now=slots[0].start,
+        load=sun | evening,
+        bms_w=None,
+        until_full=False,
+    )
+    assert slots[0].action is Action.SELL
