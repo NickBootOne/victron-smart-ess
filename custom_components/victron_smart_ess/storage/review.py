@@ -70,7 +70,8 @@ class ReviewTracker:
         seconds = 0.0 if self._last is None else (now - self._last).total_seconds()
         self._last = now
         # A quarter whose end has passed is finished, also when no plan follows it.
-        done = [self._review.finish_if_ended(now)]
+        ended, seconds = self._review.finish_if_ended(now, seconds)
+        done = [ended]
         if quarter is not None:
             done.append(
                 self._review.observe(

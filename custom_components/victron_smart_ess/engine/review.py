@@ -164,15 +164,26 @@ class QuarterReview:
                     record.causes.append(cause)
         return finished
 
-    def finish_if_ended(self, now: datetime) -> QuarterRecord | None:
-        """Finish the running quarter once its end has passed, even without a new one."""
-        if self.record is None or datetime.fromisoformat(self.record.end) > now:
-            return None
+    def finish_if_ended(self, now: datetime, seconds: float) -> tuple[QuarterRecord | None, float]:
+        """Finish the running quarter once its end has passed, even without a new one.
+
+        The part of the last interval before the end still belongs to the finished
+        quarter. Returns the finished record and the seconds left for the next quarter.
+        """
+        step = min(max(seconds, 0.0), MAX_STEP_S)
+        if self.record is None:
+            return None, step
+        end = datetime.fromisoformat(self.record.end)
+        if end > now:
+            return None, step
+        before = min(max((end - (now - timedelta(seconds=step))).total_seconds(), 0.0), step)
+        if self._prev is not None:
+            self._credit(self._prev, before)
         finished = self._finish()
         self.record = None
         self._actions = {}
         self._battery_ws = self._battery_s = 0.0
-        return finished
+        return finished, step - before
 
     def to_dict(self) -> dict[str, Any] | None:
         """The running quarter, so a restart within (or after) it loses nothing."""

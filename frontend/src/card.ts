@@ -10,6 +10,7 @@ import { renderChart } from "./chart";
 import "./editor";
 import {
   aggregateHistory,
+  reviewSlots,
   fmtDateTime,
   fmtEuro,
   fmtLongDate,
@@ -577,10 +578,7 @@ export class VictronSmartEssCard extends LitElement {
     const day = this._review?.yesterday;
     const lang = this.uiLang;
     if (!day?.records.length) return html`${this._daySwitch()}<div class="muted pad">${this.tr(this._review ? "review.empty" : "loading")}</div>`;
-    const slots: PlanSlot[] = day.records.map((r) => ({
-      start: r.start, end: r.end, buy: r.buy, sell: r.sell, action: r.planned_action, candidate: null,
-      reasons: [], rejected: [], margin: null, power_w: r.planned_power_w ?? 0, override: null, past: true,
-    }));
+    const slots = reviewSlots(day.records);
     const executed = Object.fromEntries(day.records.filter((r) => r.actual_action).map((r) => [slotKey(r.start), r.actual_action as string]));
     const soc = day.records.filter((r) => r.soc_end != null).map((r) => [r.end, r.soc_end] as [string, number]);
     const selected = slots.find((s) => slotKey(s.start) === this._selected) ?? null;

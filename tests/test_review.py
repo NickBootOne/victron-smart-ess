@@ -217,3 +217,33 @@ def test_an_interval_is_split_at_the_quarter_boundary():
     assert done is not None and done.actual_action == "idle"
     nxt = review.running()
     assert nxt is not None and nxt.actual_action == "sell"  # 240 s of selling so far
+
+
+def test_tracker_credits_the_last_interval_to_the_ending_quarter():
+    tracker = ReviewTracker(None, "entry")
+
+    def at(sec, action):
+        now = Q0 + timedelta(seconds=sec)
+        start = Q0 if sec < 900 else Q0 + Q
+        data = {
+            "action": action,
+            "reason": "planned",
+            "blocked": (),
+            "battery_w": 0.0,
+            "soc": 50.0,
+            "simulation": False,
+        }
+        tracker.observe(now, (start, start + Q), ("idle", 0, 0.3, 0.3), data, AMS)
+
+    for sec, action in [
+        (0, "idle"),
+        (300, "idle"),
+        (420, "charge"),
+        (700, "charge"),
+        (900, "idle"),
+    ]:
+        at(sec, action)
+    first = tracker.records[Q0.isoformat()]
+    assert first.actual_action == "charge"  # 480 of 900 seconds
+    running = tracker.report(Q0 + Q, AMS)["today"]["records"][-1]
+    assert running["actual_action"] == "idle"
