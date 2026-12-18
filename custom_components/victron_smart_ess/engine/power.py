@@ -28,13 +28,20 @@ def charge_setpoint(price: float | None, settings: Settings, limits: Installatio
     return _cap(int(power), limits.max_charge_power_w, limits.max_grid_import_w)
 
 
-def battery_charge_w(price: float | None, settings: Settings, limits: InstallationLimits) -> int:
+def battery_charge_w(
+    price: float | None,
+    settings: Settings,
+    limits: InstallationLimits,
+    bms_w: int | None = None,
+) -> int:
     """Expected battery charge power: the charge setpoint minus the household use.
 
     The grid setpoint is a target for net grid power, so the house takes its share first.
+    ``bms_w`` is the charge power the BMS allows (CCL x battery voltage), if it is lower.
     Used for planning (energy per quarter, SoC forecast) only, never as a setpoint.
     """
-    return max(charge_setpoint(price, settings, limits) - settings.charge_house_load_w, 0)
+    power = max(charge_setpoint(price, settings, limits) - settings.charge_house_load_w, 0)
+    return min(power, bms_w) if bms_w is not None else power
 
 
 def sell_setpoint(settings: Settings, limits: InstallationLimits) -> int:

@@ -121,6 +121,22 @@ is really full: the maximum allowed charge current (CCL) drops to 0 A. The switc
 - The integration only reads the limit. Without a configured CCL sensor the switch is
   unavailable.
 
+## Charge power the BMS allows
+
+The planner counts how much energy each charge quarter stores: the charge setpoint minus
+the household use (`charge_house_load_w`), after conversion losses. A cold battery often
+accepts less: the BMS lowers its maximum charge current (CCL). With a CCL sensor and the
+battery voltage configured, the planner also caps the energy per quarter at CCL × voltage.
+It then plans more quarters to reach the same target, as far as prices allow, and the SoC
+forecast rises more slowly. The plan says so with the note `bms_charge_limit`.
+
+- The setpoint itself does not change. Victron and the BMS always limit the real current.
+- The limit is ignored at a SoC of 90 % or more (the BMS lowers the current on purpose
+  while the battery fills up), at 0 A (the BMS blocks charging for now), and when the CCL
+  or voltage sensor is unavailable or older than `max_sensor_age_s`.
+- The current limit is used for the whole plan, also for tomorrow. It is read again at
+  every update, so the plan follows when the battery warms up.
+
 ## Strategies
 
 | Strategy | Behaviour |

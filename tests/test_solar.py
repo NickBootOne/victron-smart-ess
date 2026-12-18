@@ -41,7 +41,9 @@ def winter_prices() -> list[float]:
     return prices
 
 
-def plan_for(prices, solar=None, *, soc=20.0, now=None, overrides=None, day=DAY, **kw):
+def plan_for(
+    prices, solar=None, *, soc=20.0, now=None, overrides=None, day=DAY, bms_charge_w=None, **kw
+):
     kw.setdefault("strategy", Strategy.MAX_SELF_CONSUMPTION)
     s = settings(**kw)
     now = now or datetime.combine(day, time(0, 5), AMS)
@@ -55,6 +57,7 @@ def plan_for(prices, solar=None, *, soc=20.0, now=None, overrides=None, day=DAY,
             overrides=overrides or {},
             soc=soc,
             solar_kwh=solar or {},
+            bms_charge_w=bms_charge_w,
         )
     )
 

@@ -511,6 +511,28 @@ async def test_single_stored_discharge_limit_still_works(hass: HomeAssistant, fr
     assert entry.runtime_data.snapshot_dict()["readings"]["dcl_a"] == 100
 
 
+async def test_bms_charge_limit_reaches_the_plan(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(NOW)
+    set_states(hass)
+    hass.states.async_set(CCL, "40", {"unit_of_measurement": "A"})
+    hass.states.async_set("sensor.battery_voltage", "50", {"unit_of_measurement": "V"})
+    data = entry_data()
+    data["entities"]["charge_current_limit"] = [CCL]
+    data["entities"]["battery_voltage"] = "sensor.battery_voltage"
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    assert c._bms_charge_w(c.data.now) == 2000  # 40 A x 50 V
+    assert "bms_charge_limit" in c.data.plan.notes  # below 8000 W - 1000 W house
+    freezer.tick(c.settings.max_sensor_age_s + 1)
+    set_states(hass)  # the battery sensors are not updated: stale
+    await c.async_refresh()
+    assert c._bms_charge_w(c.data.now) is None
+    assert "bms_charge_limit" not in c.data.plan.notes
+
+
 async def test_stale_charge_current_limit_keeps_the_normal_limit(
     hass: HomeAssistant, freezer
 ) -> None:

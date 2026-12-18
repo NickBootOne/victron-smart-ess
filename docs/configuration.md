@@ -30,7 +30,8 @@ for example one for each GX device.
    - battery, grid, PV and EV-charger power;
    - BMS charge/discharge current limits. The charge limit (CCL) is needed for
      [charge until completely full](trading-strategy.md#charge-until-completely-full); with
-     several batteries, select one sensor per battery;
+     several batteries, select one sensor per battery. Together with the battery voltage
+     it also lets the planner count on a [lower charge power](trading-strategy.md#charge-power-the-bms-allows);
    - battery voltage and temperature;
    - grid import/export energy meters;
    - expected solar energy today and tomorrow (kWh), for example from Forecast.Solar

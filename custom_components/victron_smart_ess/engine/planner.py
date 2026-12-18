@@ -24,6 +24,8 @@ Algorithm (per calendar day, or one rolling 24 h window):
    cheapest quarters needed to reach the day's target are added when charging is not
    more expensive than buying later (self-use value); on a sunny day self-use charging
    stops at a lower SoC so the solar surplus has room.
+   Charge power per quarter is the charge setpoint minus the household use, capped by the
+   charge power the BMS allows right now (``PlanInput.bms_charge_w``, see ``bms_cap``).
 6. Charge until full (optional, see ``engine/full_charge.py``): the first day that can
    still charge aims at 100 % plus the quarters for the last phase (learned from earlier
    full charges), under the same price rule as step 5.
@@ -70,6 +72,27 @@ class PlanInput:
     charge_until_full: bool = False
     # Quarters planned for the last phase of charging until full (learned, see full_charge).
     taper_quarters: int = TAPER_QUARTERS
+    # Charge power the BMS allows now (CCL x battery voltage, W); None = unknown or stale.
+    bms_charge_w: float | None = None
+
+
+# Above this SoC the BMS lowers its charge current on purpose (absorption): that says
+# nothing about the next charge, so the current limit is not used for planning then.
+BMS_TAPER_SOC = 90.0
+
+
+def bms_cap(inp: PlanInput) -> int | None:
+    """Charge power limit from the BMS for planning, or None to plan without one.
+
+    Only a known, positive limit at a known SoC below ``BMS_TAPER_SOC`` counts. 0 A at a
+    lower SoC means the BMS blocks charging for now; the decision handles that, and the
+    plan keeps its quarters for when charging is allowed again.
+    """
+    if inp.bms_charge_w is None or inp.bms_charge_w <= 0:
+        return None
+    if inp.soc is None or inp.soc >= BMS_TAPER_SOC:
+        return None
+    return int(inp.bms_charge_w)
 
 
 # Charges with these reasons are not limited by the solar charge target: they pay off on
@@ -124,6 +147,12 @@ def build_plan(inp: PlanInput) -> Plan:
     settings, limits, tz, now = inp.settings, inp.limits, inp.tz, inp.now
     eff = max(settings.round_trip_efficiency, 0.01)
     wear = settings.battery_wear_cost
+    bms_w = bms_cap(inp)
+
+    def charge_kwh(price: float | None) -> float:
+        """Energy one charge quarter stores, after the house, the BMS and losses."""
+        return battery_charge_w(price, settings, limits, bms_w) * QUARTER_H / 1000 * eff
+
     quarters = split_quarters(inp.prices)
     today = now.astimezone(tz).date()
     tomorrow = today + timedelta(days=1)
@@ -135,6 +164,8 @@ def build_plan(inp: PlanInput) -> Plan:
     ]
     by_key = {slot_key(s.start): s for s in slots}
     notes: list[str] = []
+    if bms_w is not None and bms_w < battery_charge_w(None, settings, limits):
+        notes.append("bms_charge_limit")
 
     def blocked(slot: PlanSlot, action: Action) -> bool:
         override = inp.overrides.get(slot_key(slot.start))
@@ -182,11 +213,7 @@ def build_plan(inp: PlanInput) -> Plan:
                 : settings.sell_quarters
             ]
         if ranked_charge:
-            supply = [
-                (s.buy, battery_charge_w(s.buy, settings, limits) * QUARTER_H / 1000 * eff)
-                for s in ranked_charge
-                if s.buy is not None
-            ]
+            supply = [(s.buy, charge_kwh(s.buy)) for s in ranked_charge if s.buy is not None]
             bases = _replacement_costs(supply, sell_kwh, len(ranked_sell))
         else:
             buys = [s.buy for s in group if s.buy is not None]
@@ -233,10 +260,7 @@ def build_plan(inp: PlanInput) -> Plan:
         approved_sells.append(slot)
 
     # ---------------------------------------------- energy matched allocation
-    charge_energy = {
-        id(s): battery_charge_w(s.buy, settings, limits) * QUARTER_H / 1000 * eff
-        for s in charge_candidates
-    }
+    charge_energy = {id(s): charge_kwh(s.buy) for s in charge_candidates}
     allocated: dict[int, float] = defaultdict(float)
     best_pair_margin: dict[int, float] = {}
     trade_cap = float("inf")
@@ -312,8 +336,8 @@ def build_plan(inp: PlanInput) -> Plan:
                 blocked(s, Action.CHARGE) or inp.overrides.get(slot_key(s.start)) == "sell"
             ),
             self_use_value=self_use_value,
+            charge_kwh=charge_kwh,
             settings=settings,
-            limits=limits,
         )
 
     # Days on which charging continues until full. Tomorrow only when today is not enough:
@@ -427,7 +451,7 @@ def build_plan(inp: PlanInput) -> Plan:
         days=days,
         tomorrow_available=tomorrow_available,
         soc_forecast=_soc_forecast(
-            slots, inp.soc, settings, limits, now, until_full=inp.charge_until_full
+            slots, inp.soc, settings, limits, now, until_full=inp.charge_until_full, bms_w=bms_w
         ),
         notes=notes,
     )
@@ -440,8 +464,8 @@ def _fill_to_target(
     extra_quarters: int = 0,
     is_blocked: Callable[[PlanSlot], bool],
     self_use_value: Callable[[datetime], float | None],
+    charge_kwh: Callable[[float], float],
     settings: Settings,
-    limits: InstallationLimits,
 ) -> bool:
     """Add the cheapest quarters needed to bring the battery up to the day's target.
 
@@ -464,7 +488,7 @@ def _fill_to_target(
         if need_kwh <= 0 and extra_quarters <= 0:
             return True
         assert slot.buy is not None
-        energy = battery_charge_w(slot.buy, settings, limits) * QUARTER_H / 1000 * eff
+        energy = charge_kwh(slot.buy)
         if energy <= 0:
             break
         if slot.action is Action.CHARGE:
@@ -606,6 +630,7 @@ def _soc_forecast(
     now: datetime,
     *,
     until_full: bool = False,
+    bms_w: int | None = None,
 ) -> list[tuple[datetime, float]] | None:
     """Rough SoC prediction from planned actions only (ignores PV).
 
@@ -630,6 +655,8 @@ def _soc_forecast(
             limit = 100.0
         if slot.action is Action.CHARGE and level < limit:
             charge_w = max(slot.power_w - settings.charge_house_load_w, 0)
+            if bms_w is not None:
+                charge_w = min(charge_w, bms_w)
             level += charge_w * QUARTER_H / 1000 * eff_one_way / capacity * 100
             level = min(level, limit)
             until_full = until_full and level < 100
