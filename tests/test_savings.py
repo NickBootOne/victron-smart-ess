@@ -169,3 +169,47 @@ def test_history_books_savings_per_day():
     assert savings["2026-12-08"]["net_eur"] == 0
     assert savings["2026-12-09"]["self_use_eur"] == pytest.approx(0.60, abs=0.06)
     assert savings["2026-12-09"]["complete"] is False  # only one hour tracked
+
+
+def test_energy_used_while_prices_are_missing_leaves_the_ledger():
+    """4 kWh at 0.10 used without prices, then 4 kWh at 0.30 used at 0.40: saves 0.40."""
+    ledger, day = Ledger(), empty_result()
+    hour(ledger, day, grid=4000, battery=4000, buy=0.10, sell=0.05)
+    hour(ledger, day, grid=0, battery=-4000, buy=None, sell=None)
+    hour(ledger, day, grid=4000, battery=4000, buy=0.30, sell=0.05)
+    hour(ledger, day, grid=0, battery=-4000, buy=0.40, sell=0.30)
+    assert day["self_use_eur"] == pytest.approx(0.40)
+
+
+def test_energy_charged_without_a_price_is_not_counted():
+    ledger, day = Ledger(), empty_result()
+    hour(ledger, day, grid=4000, battery=4000, buy=0.10, sell=0.05)
+    hour(ledger, day, grid=4000, battery=4000, buy=None, sell=None)
+    hour(ledger, day, grid=0, battery=-8000, buy=0.40, sell=0.30)
+    assert day["self_use_eur"] == pytest.approx(4 * (0.40 - 0.10))
+
+
+def test_unknown_battery_movement_starts_the_cost_basis_over():
+    ledger, day = Ledger(), empty_result()
+    hour(ledger, day, grid=4000, battery=4000, buy=0.10, sell=0.05)
+    ledger.add(day, Interval(3600, 0, 0, 0.1, 0.1, False), efficiency=1.0, wear=0.0)  # downtime
+    assert ledger == Ledger()
+
+
+def test_history_restart_after_a_long_downtime_resets_the_basis():
+    from custom_components.victron_smart_ess.storage.history import HistoryTracker, Sample
+
+    tracker = HistoryTracker(None, "entry")
+    tracker.ledger = Ledger(4.0, 0.4)
+    tracker._last_ts = 1_800_000_000.0
+    tracker.add(
+        Sample("2026-12-09", 1_800_000_000.0 + 3600, None, None, 0.0, 0.3, 0.3, "idle", True, 0.0)
+    )
+    assert tracker.ledger == Ledger()
+    tracker2 = HistoryTracker(None, "entry")
+    tracker2.ledger = Ledger(4.0, 0.4)
+    tracker2._last_ts = 1_800_000_000.0
+    tracker2.add(
+        Sample("2026-12-09", 1_800_000_000.0 + 60, None, None, 0.0, 0.3, 0.3, "idle", True, 0.0)
+    )
+    assert tracker2.ledger == Ledger(4.0, 0.4)

@@ -58,56 +58,85 @@ class Interval:
 
 @dataclass(slots=True)
 class Ledger:
-    """Energy in the battery and what it cost, plus the results per day."""
+    """Energy in the battery and what it cost, plus the results per day.
+
+    ``stored_kwh``/``stored_eur`` is energy of known cost; ``unknown_kwh`` is energy
+    charged while no price or grid reading was available. Discharging always depletes
+    both in proportion, so the cost basis follows the battery even when a result cannot
+    be booked.
+    """
 
     stored_kwh: float = 0.0  # DC side
     stored_eur: float = 0.0
+    unknown_kwh: float = 0.0
+
+    def invalidate(self) -> None:
+        """Battery movement unknown (no battery reading, Home Assistant down): start over.
+
+        Energy charged before is left out instead of being valued at a stale cost.
+        """
+        self.stored_kwh = self.stored_eur = self.unknown_kwh = 0.0
 
     def add(self, day: dict[str, float], step: Interval, *, efficiency: float, wear: float) -> None:
         """Book one interval into ``day`` (a dict with ``RESULT_FIELDS``)."""
         if step.seconds <= 0:
             return
-        if step.seconds > MAX_GAP_S or None in (
-            step.grid_w,
-            step.battery_dc_w,
-            step.buy,
-            step.sell,
-        ):
+        if step.seconds > MAX_GAP_S or step.battery_dc_w is None:
+            self.invalidate()
             return  # not tracked: the day can become incomplete
-        day["tracked_s"] += step.seconds
-        grid = float(step.grid_w)  # type: ignore[arg-type]
-        dc = float(step.battery_dc_w)  # type: ignore[arg-type]
-        buy = float(step.buy)  # type: ignore[arg-type]
-        sell = float(step.sell)  # type: ignore[arg-type]
-        ac = battery_ac_w(dc, efficiency)
-        # Money the battery saved (positive) or cost (negative) in this interval.
-        saved = grid_cost(grid - ac, buy, sell, step.seconds) - grid_cost(
-            grid, buy, sell, step.seconds
-        )
+        dc = float(step.battery_dc_w)
         dc_kwh = abs(dc) * step.seconds / 3_600_000
+        priced = None not in (step.grid_w, step.buy, step.sell)
+        saved = 0.0
+        if priced:
+            grid = float(step.grid_w)  # type: ignore[arg-type]
+            buy = float(step.buy)  # type: ignore[arg-type]
+            sell = float(step.sell)  # type: ignore[arg-type]
+            ac = battery_ac_w(dc, efficiency)
+            # Money the battery saved (positive) or cost (negative) in this interval.
+            saved = grid_cost(grid - ac, buy, sell, step.seconds) - grid_cost(
+                grid, buy, sell, step.seconds
+            )
+            day["tracked_s"] += step.seconds
         if dc >= 0:
-            self.stored_kwh += dc_kwh
-            self.stored_eur -= saved
+            if priced:
+                self.stored_kwh += dc_kwh
+                self.stored_eur -= saved
+            else:
+                self.unknown_kwh += dc_kwh
             return
-        average = self.stored_eur / self.stored_kwh if self.stored_kwh > 1e-6 else 0.0
-        used = min(dc_kwh, self.stored_kwh)
-        self.stored_kwh -= used
-        self.stored_eur -= average * used
-        # Energy that was already in the battery before tracking began has no known cost:
-        # it is left out instead of being counted as a saving.
-        result = saved * used / dc_kwh - average * used if dc_kwh > 0 else 0.0
+        total = self.stored_kwh + self.unknown_kwh
+        used = min(dc_kwh, total)
+        known = used * self.stored_kwh / total if total > 1e-9 else 0.0
+        average = self.stored_eur / self.stored_kwh if self.stored_kwh > 1e-9 else 0.0
+        self.stored_kwh -= known
+        self.stored_eur -= average * known
+        self.unknown_kwh = max(self.unknown_kwh - (used - known), 0.0)
+        if not priced:
+            return
+        # Energy of unknown cost (charged without a price, or already in the battery
+        # before tracking began) is left out instead of being counted as a saving.
+        result = saved * known / dc_kwh - average * known if dc_kwh > 0 else 0.0
         day["trading_eur" if step.selling else "self_use_eur"] += result
         day["wear_eur"] += wear * dc_kwh
         day["discharged_kwh"] += dc_kwh
 
     def to_dict(self) -> dict[str, float]:
-        return {"stored_kwh": self.stored_kwh, "stored_eur": self.stored_eur}
+        return {
+            "stored_kwh": self.stored_kwh,
+            "stored_eur": self.stored_eur,
+            "unknown_kwh": self.unknown_kwh,
+        }
 
     @classmethod
     def from_dict(cls, data: Any) -> Ledger:
         try:
-            return cls(float(data["stored_kwh"]), float(data["stored_eur"]))
-        except KeyError, TypeError, ValueError:
+            return cls(
+                float(data["stored_kwh"]),
+                float(data["stored_eur"]),
+                float(data.get("unknown_kwh", 0.0)),
+            )
+        except AttributeError, KeyError, TypeError, ValueError:
             return cls()
 
 

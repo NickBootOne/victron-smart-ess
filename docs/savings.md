@@ -38,10 +38,15 @@ and a profit the next.
 - Calculated, not measured. Rounding, meter timing and the efficiency setting all affect
   the result.
 - Energy that was already in the battery when tracking began has no known cost. It is
-  left out rather than counted as a saving.
+  left out rather than counted as a saving. The same holds for energy charged while no
+  price or grid reading was available; using it still empties the battery's stored value,
+  so later results keep the right cost.
+- When the battery's own movement is unknown (no battery reading, or Home Assistant was
+  not running for more than 5 minutes), the stored value starts over.
 - A day counts as complete only when at least 98 % of it was tracked. Missing grid or
   battery power, a missing price, or a gap of more than 5 minutes (Home Assistant not
-  running) is not tracked, and is never filled with 0. Incomplete periods get a `*`. The
+  running) is not tracked, and is never filled with 0. A week, month or year is complete
+  only when every day in it is. Incomplete periods get a `*`. The
   running period says *so far*.
 - Simulated actions do not change the battery, so they never count as savings. The
   battery's normal ESS behaviour in simulation mode is real and does count.

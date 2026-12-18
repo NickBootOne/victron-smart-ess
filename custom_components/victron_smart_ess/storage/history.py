@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN
-from ..engine.savings import Interval, Ledger, day_summary, empty_result
+from ..engine.savings import MAX_GAP_S, Interval, Ledger, day_summary, empty_result
 
 HISTORY_VERSION = 1
 MAX_DAYS = 800
@@ -59,6 +59,8 @@ class HistoryTracker:
         )
         self.days: dict[str, dict[str, float]] = {}
         self._last: Sample | None = None
+        # Time of the last sample before a restart: a long downtime breaks the cost basis.
+        self._last_ts: float | None = None
         self._meters: dict[str, float] = {}
         self.savings: dict[str, dict[str, float]] = {}
         self.ledger = Ledger()
@@ -78,6 +80,8 @@ class HistoryTracker:
             except AttributeError, TypeError, ValueError:
                 continue
         self.ledger = Ledger.from_dict(data.get("ledger"))
+        last_ts = data.get("last_ts")
+        self._last_ts = float(last_ts) if isinstance(last_ts, (int, float)) else None
 
     def schedule_save(self) -> None:
         if self._store is not None:
@@ -87,6 +91,7 @@ class HistoryTracker:
                     "meters": self._meters,
                     "savings": self.savings,
                     "ledger": self.ledger.to_dict(),
+                    "last_ts": self._last.timestamp if self._last else self._last_ts,
                 },
                 60,
             )
@@ -123,6 +128,11 @@ class HistoryTracker:
         if sample.sell is not None:
             record["export_revenue_eur"] += exported * sample.sell
         last = self._last
+        if last is None and (
+            self._last_ts is None or not 0 < sample.timestamp - self._last_ts <= MAX_GAP_S
+        ):
+            # First sample after a (re)start: what the battery did meanwhile is unknown.
+            self.ledger.invalidate()
         if last is not None:
             gap = sample.timestamp - last.timestamp
             self._book_savings(last, gap)

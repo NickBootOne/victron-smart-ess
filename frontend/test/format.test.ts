@@ -121,7 +121,11 @@ describe("aggregateSavings", () => {
   it("adds days per month and carries incomplete days", () => {
     const out = aggregateSavings({ "2026-12-01": day(1), "2026-12-02": day(2, false), "2027-01-01": day(4), "2026-11-30": null }, "month");
     expect(out.get("2026-12")).toMatchObject({ net_eur: 3, complete: false });
-    expect(out.get("2027-01")).toMatchObject({ net_eur: 4, complete: true });
+    expect(out.get("2027-01")).toMatchObject({ net_eur: 4, complete: false }); // 1 of 31 days
+    const days: Record<string, ReturnType<typeof day>> = {};
+    for (let d = 1; d <= 28; d++) days[`2027-02-${String(d).padStart(2, "0")}`] = day(1);
+    expect(aggregateSavings(days, "month").get("2027-02")).toMatchObject({ net_eur: 28, complete: true });
+    expect(aggregateSavings({ "2027-02-01": day(1) }, "day").get("2027-02-01")?.complete).toBe(true);
     expect(out.has("2026-11")).toBe(false); // a day without savings data stays unknown
   });
 });

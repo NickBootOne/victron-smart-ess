@@ -233,6 +233,7 @@ export function aggregateSavings(
   period: Period,
 ): Map<string, PeriodSavings> {
   const out = new Map<string, PeriodSavings>();
+  const counts = new Map<string, number>();
   for (const [day, s] of Object.entries(days)) {
     if (!s) continue;
     const key = periodKey(day, period);
@@ -243,8 +244,20 @@ export function aggregateSavings(
     b.net_eur += s.net_eur;
     b.complete = b.complete && s.complete;
     out.set(key, b);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  // A period is complete only when every calendar day in it has savings data.
+  for (const [key, b] of out) b.complete = b.complete && (counts.get(key) ?? 0) >= daysInPeriod(key, period);
   return out;
+}
+
+/** Number of calendar days in a period key (day, ISO week, month or year). */
+export function daysInPeriod(key: string, period: Period): number {
+  if (period === "day") return 1;
+  if (period === "week") return 7;
+  const year = Number(key.slice(0, 4));
+  if (period === "month") return new Date(Date.UTC(year, Number(key.slice(5, 7)), 0)).getUTCDate();
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 366 : 365;
 }
 
 export function periodKey(day: string, period: Period): string {
