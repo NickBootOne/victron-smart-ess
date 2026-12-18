@@ -48,6 +48,10 @@ view: planning
     forecast. A strip shows what was actually executed.
   - Click a quarter to see its prices, power, margin, and the reasons it was chosen or
     rejected. Admins can set a per-quarter override there.
+  - While household use is being learned, a note shows the progress per weekday and
+    weekend. Once it is learned, *Expected household use* for today is shown with the
+    day figures, and the SoC forecast follows it (see
+    [Learned household use](trading-strategy.md#learned-household-use)).
   - Day figures grouped as *Prices* (average, cheapest, most expensive) and *Plan*
     (charge time, sell time, expected margin).
 - **Settings** – all trading settings in groups, with help text:

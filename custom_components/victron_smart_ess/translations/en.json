@@ -427,6 +427,9 @@
       },
       "clear_overrides": {
         "name": "Clear manual quarter overrides"
+      },
+      "reset_consumption": {
+        "name": "Reset learned household use"
       }
     }
   },

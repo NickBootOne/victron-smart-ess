@@ -30,6 +30,10 @@ Algorithm (per calendar day, or one rolling 24 h window):
    still charge aims at 100 % plus some quarters for the last phase, under the same price
    rule as step 5.
 7. Apply manual quarter overrides.
+8. Reserve for the house (balanced strategy, learned household use, see
+   ``engine/consumption.py``): an automatic sell is dropped when the SoC forecast shows that
+   its energy is needed for the house before the next charge, and buying it back then
+   costs more than the sell brings (``reserve_for_house``).
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from statistics import fmean
 
+from .consumption import Expected
 from .full_charge import TAPER_QUARTERS
 from .models import Action, DaySummary, Plan, PlanSlot, PriceSlot
 from .power import battery_charge_w, charge_setpoint, sell_setpoint
@@ -72,6 +77,8 @@ class PlanInput:
     charge_until_full: bool = False
     # Charge power the BMS allows now (CCL x battery voltage, W); None = unknown or stale.
     bms_charge_w: float | None = None
+    # Learned household load per future quarter start (UTC); empty while still learning.
+    expected_load: dict[datetime, Expected] = field(default_factory=dict)
 
 
 # Above this SoC the BMS lowers its charge current on purpose (absorption): that says
@@ -425,6 +432,10 @@ def build_plan(inp: PlanInput) -> Plan:
         else:
             slot.power_w = settings.normal_setpoint_w
 
+    load = inp.expected_load if settings.consumption_planning else {}
+    if load and strategy is Strategy.BALANCED and inp.soc is not None:
+        _reserve_for_house(slots, inp.soc, settings=settings, limits=limits, now=now, load=load)
+
     if strategy is Strategy.MANUAL:
         notes.append("manual_strategy")
 
@@ -449,7 +460,14 @@ def build_plan(inp: PlanInput) -> Plan:
         days=days,
         tomorrow_available=tomorrow_available,
         soc_forecast=_soc_forecast(
-            slots, inp.soc, settings, limits, now, until_full=inp.charge_until_full, bms_w=bms_w
+            slots,
+            inp.soc,
+            settings,
+            limits,
+            now,
+            until_full=inp.charge_until_full,
+            bms_w=bms_w,
+            load=load,
         ),
         notes=notes,
     )
@@ -629,13 +647,16 @@ def _soc_forecast(
     *,
     until_full: bool = False,
     bms_w: int | None = None,
+    load: dict[datetime, Expected] | None = None,
 ) -> list[tuple[datetime, float]] | None:
-    """Rough SoC prediction from planned actions only (ignores PV).
+    """Rough SoC prediction, labelled as a forecast in the UI.
 
-    A charge quarter adds the charge setpoint minus the expected household use
-    (``charge_house_load_w``); a sell quarter uses the sell setpoint. With ``until_full``
-    the first charge goes to 100 %, after that the normal limits apply again. Labelled as
-    a forecast in the UI.
+    Without learned household use it follows planned actions only: a charge quarter adds
+    the charge setpoint minus ``charge_house_load_w``, a sell quarter the sell setpoint,
+    and idle quarters stay flat. With ``load`` (expected net load = house - solar per
+    quarter) every quarter moves the battery by ``grid setpoint - net load``: idle quarters
+    drain towards ``battery_floor_soc`` in the evening and fill with solar surplus.
+    With ``until_full`` the first charge goes to 100 %, after that the normal limits apply.
     """
     if soc is None or limits.battery_capacity_kwh <= 0:
         return None
@@ -651,6 +672,20 @@ def _soc_forecast(
         )
         if until_full:
             limit = 100.0
+        expected = (load or {}).get(slot.start)
+        if expected is not None:
+            level = _step_with_load(
+                slot,
+                level,
+                limit=limit,
+                expected=expected,
+                settings=settings,
+                capacity=capacity,
+                bms_w=bms_w,
+            )
+            until_full = until_full and not (slot.action is Action.CHARGE and level >= 100)
+            points.append((slot.end, round(level, 1)))
+            continue
         if slot.action is Action.CHARGE and level < limit:
             charge_w = max(slot.power_w - settings.charge_house_load_w, 0)
             if bms_w is not None:
@@ -663,3 +698,106 @@ def _soc_forecast(
             level = max(level, settings.min_sell_soc)
         points.append((slot.end, round(level, 1)))
     return points
+
+
+def house_floor(settings: Settings) -> float:
+    """SoC down to which the battery supplies the house.
+
+    Never above ``min_sell_soc``: a low sell minimum must not be blocked by this setting,
+    so it is limited here instead of being a validation error that would stop every
+    settings change on such an installation.
+    """
+    return min(settings.battery_floor_soc, settings.min_sell_soc)
+
+
+def _step_with_load(
+    slot: PlanSlot,
+    level: float,
+    *,
+    limit: float,
+    expected: Expected,
+    settings: Settings,
+    capacity: float,
+    bms_w: int | None,
+) -> float:
+    """SoC after one quarter: the battery takes ``grid setpoint - net load`` (AC side)."""
+    one_way = settings.round_trip_efficiency**0.5
+    setpoint = slot.power_w if slot.action in (Action.CHARGE, Action.SELL) else 0
+    battery_ac = setpoint - expected.net_w
+    if slot.action is Action.CHARGE and bms_w is not None:
+        battery_ac = min(battery_ac, bms_w)
+    if battery_ac >= 0:
+        # Charging (or solar surplus): up to the charge limit; idle solar fills to 100 %.
+        top = limit if slot.action is Action.CHARGE else 100.0
+        if level >= top:
+            return level
+        return min(level + battery_ac * QUARTER_H / 1000 * one_way / capacity * 100, top)
+    floor = settings.min_sell_soc if slot.action is Action.SELL else house_floor(settings)
+    if level <= floor:
+        return level
+    return max(level + battery_ac * QUARTER_H / 1000 / one_way / capacity * 100, floor)
+
+
+def _reserve_for_house(
+    slots: list[PlanSlot],
+    soc: float,
+    *,
+    settings: Settings,
+    limits: InstallationLimits,
+    now: datetime,
+    load: dict[datetime, Expected],
+) -> None:
+    """Drop automatic sells whose energy the house needs before the next charge.
+
+    Simulates the SoC with the learned load. Where the battery would run down to
+    ``battery_floor_soc`` (the house then buys from the grid), the automatic sells since
+    the last charge before that moment are candidates; the cheapest one is dropped when
+    buying the energy back then costs more than it sold for. Repeats until no sell is
+    worth dropping. Manual sells are never touched.
+    """
+    capacity = limits.battery_capacity_kwh
+    if capacity <= 0:
+        return
+    wear = settings.battery_wear_cost
+    for _ in range(sum(1 for s in slots if s.action is Action.SELL)):
+        level = soc
+        since_charge: list[PlanSlot] = []
+        dropped = False
+        for slot in slots:
+            if slot.end <= now:
+                continue
+            limit = slot.charge_limit_soc or settings.max_charge_soc
+            expected = load.get(slot.start)
+            if expected is None:
+                continue
+            if slot.action is Action.CHARGE:
+                since_charge = []
+            elif slot.action is Action.SELL and slot.override is None:
+                since_charge.append(slot)
+            level = _step_with_load(
+                slot,
+                level,
+                limit=limit,
+                expected=expected,
+                settings=settings,
+                capacity=capacity,
+                bms_w=None,
+            )
+            short = (
+                slot.action is not Action.CHARGE
+                and expected.net_w > 0
+                and level <= house_floor(settings)
+            )
+            if not short or slot.buy is None:
+                continue
+            worth = [s for s in since_charge if (s.sell or 0.0) - wear < slot.buy]
+            if worth:
+                victim = min(worth, key=lambda s: (s.sell or 0.0, s.start))
+                victim.action = Action.IDLE
+                victim.reasons = [r for r in victim.reasons if r != "trade_margin_ok"]
+                victim.rejected.append("reserve_for_house")
+                victim.power_w = settings.normal_setpoint_w
+                dropped = True
+                break
+        if not dropped:
+            return

@@ -457,6 +457,31 @@ async def test_charge_until_full_switches_itself_off(
     assert c.settings.max_charge_soc == 95.0
 
 
+async def test_household_use_is_learned_and_can_be_reset(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(NOW)
+    set_states(hass)
+    hass.states.async_set("sensor.battery_power", "-500", {"unit_of_measurement": "W"})
+    data = entry_data()
+    data["entities"]["battery_power"] = "sensor.battery_power"
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    for _ in range(31):  # one quarter of updates every 30 s
+        freezer.tick(30)
+        await c.async_refresh()
+    learned = c.consumption.profile.learned_quarters("weekday")
+    assert learned == 1  # 350 W grid + 1200 W sun + ~474 W from the battery
+    summary = c.snapshot_dict()["consumption"]
+    assert summary["ready"] == {"weekday": False, "weekend": False}
+    button = er.async_get(hass).async_get_entity_id(
+        "button", DOMAIN, f"{entry.entry_id}_reset_consumption"
+    )
+    await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+    assert c.consumption.profile.learned_quarters("weekday") == 0
+
+
 async def test_snapshot_follows_renamed_sensors(hass: HomeAssistant, freezer) -> None:
     freezer.move_to(NOW)
     set_states(hass)

@@ -43,6 +43,7 @@ from .const import (
     UPDATE_INTERVAL_S,
     VERSION,
 )
+from .engine.consumption import house_load_w
 from .engine.decision import Decision, DecisionInput, decide
 from .engine.full_charge import FullChargeStatus, evaluate_full_charge
 from .engine.models import Action, Plan
@@ -53,6 +54,7 @@ from .notifications import Notifier
 from .providers import merge_sell_prices, parse_prices
 from .providers.solar import parse_solar_kwh
 from .safety.checks import Reading, SafetyInput, SafetyResult, Severity, evaluate
+from .storage.consumption import ConsumptionTracker
 from .storage.history import HistoryTracker, Sample
 from .storage.settings import SettingsManager, SettingsValidationError
 from .victron.actuator import SetpointActuator
@@ -115,6 +117,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         self.limits = limits_from_entry(entry)
         self.settings_manager = SettingsManager(hass, entry.entry_id, self.limits)
         self.history = HistoryTracker(hass, entry.entry_id)
+        self.consumption = ConsumptionTracker(hass, entry.entry_id)
         setpoint_role = (
             "grid_setpoint_permanent"
             if self.control_method == CONTROL_PERMANENT
@@ -141,6 +144,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
     async def async_setup(self) -> None:
         await self.settings_manager.async_load()
         await self.history.async_load()
+        await self.consumption.async_load()
         runtime = self.settings_manager.runtime
         try:
             self.last_action = Action(runtime.get("last_action", "idle"))
@@ -391,6 +395,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                     charge_until_full=full_charge
                     in (FullChargeStatus.ACTIVE, FullChargeStatus.BMS_BLOCKED),
                     bms_charge_w=self._bms_charge_w(now),
+                    expected_load=self.consumption.expected(_quarter_starts(now), tz),
                 )
             )
         except Exception as err:
@@ -472,6 +477,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self._update_issues(safety, price_info)
         self._record_history(now, tz, readings, price_info, decision)
+        self._learn_consumption(now, tz, readings)
 
         return Snapshot(
             now=now,
@@ -582,6 +588,26 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         runtime["last_action"] = str(self.last_action)
         runtime["executed"] = self.executed
         self.settings_manager.async_schedule_save()
+
+    def _learn_consumption(self, now: datetime, tz: Any, readings: dict[str, Any]) -> None:
+        """Feed the household use of this update to the learned profile (issue #2).
+
+        Solar and the EV charger count as 0 W when they are not configured, but an unknown
+        reading of a configured one skips the update rather than guessing.
+        """
+
+        def optional(role: str, key: str) -> float | None:
+            return readings[key] if self.entities.get(role) else 0.0
+
+        pv = optional("pv_power", "pv_power_w")
+        house = house_load_w(
+            readings["grid_power_w"],
+            readings["battery_power_w"],
+            pv,
+            optional("ev_charger_power", "ev_power_w"),
+            self.settings.round_trip_efficiency,
+        )
+        self.consumption.add(now.astimezone(tz), house, pv)
 
     def _record_history(
         self,
@@ -746,6 +772,9 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             "entities": self.entity_diagnostics(),
             "sensors": self._own_sensors(),
             "history": self.history.summary(),
+            "consumption": self.consumption.summary(
+                dt_util.utcnow(), dt_util.get_default_time_zone()
+            ),
         }
         if data is None:
             return base
@@ -808,3 +837,9 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 }
             )
         return rows
+
+
+def _quarter_starts(now: datetime) -> list[datetime]:
+    """UTC starts of the quarters from the current one up to 48 hours ahead."""
+    start = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
+    return [start + timedelta(minutes=15 * i) for i in range(48 * 4 + 1)]

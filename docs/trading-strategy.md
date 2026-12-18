@@ -132,6 +132,37 @@ forecast rises more slowly. The plan says so with the note `bms_charge_limit`.
 - The current limit is used for the whole plan, also for tomorrow. It is read again at
   every update, so the plan follows when the battery warms up.
 
+## Learned household use
+
+The integration learns how much power the house uses in each quarter of the day,
+separately for weekdays and weekends. It needs battery power and grid power, plus solar
+and the EV charger when they are configured.
+
+- **Measured:** household use = grid + solar − battery (AC) − EV charger. The battery
+  sensor measures on the DC side, so it is converted with the one-way efficiency. The
+  EV charger is left out, so charging the car does not distort the profile.
+- **Learned:** every completed quarter updates its slot with a moving average. Recent
+  weeks count more: after two weeks about 90 % of a change has been picked up. A slot
+  without enough measurements (for example the night quarters in which the battery
+  always charges) takes the average of the nearest learned slots.
+- **Ready** after about 3 days of each type (three measurements in at least 75 % of the
+  slots). Until then the plan works as before, and the Planning tab says how far it is.
+- **Stored:** only the profile (2 × 96 quarters), about 10 KB, however long it runs. The
+  button *Reset learned household use* starts over.
+
+With `consumption_planning` on (default) and a ready profile:
+
+- **SoC forecast:** every quarter moves the battery by `grid setpoint − (house − solar)`.
+  Idle quarters drain in the evening down to `battery_floor_soc` (default 10 %, the
+  Victron ESS minimum SoC) and fill with solar surplus. The floor is never higher than
+  `min_sell_soc`.
+- **Reserve for the house** (balanced strategy only): where the forecast shows the
+  battery running down to the floor, the automatic sells since the last charge before
+  that moment are checked. The cheapest one is dropped (`reserve_for_house`) when buying
+  the energy back then costs more than it sold for (sell price − wear < buy price). This
+  repeats until no sell is worth dropping. Manual sells are never changed.
+- Charge planning (how many quarters) still uses `charge_house_load_w`.
+
 ## Strategies
 
 | Strategy | Behaviour |

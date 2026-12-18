@@ -222,6 +222,11 @@ ENTITY_NAMES: dict[str, dict[str, tuple]] = {
             "Handmatige kwartieraanpassingen wissen",
             None,
         ),
+        "reset_consumption": (
+            "Reset learned household use",
+            "Geleerd huisverbruik wissen",
+            None,
+        ),
     },
 }
 
