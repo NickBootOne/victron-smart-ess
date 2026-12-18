@@ -412,7 +412,9 @@ export class VictronSmartEssCard extends LitElement {
     const eta = d.plan?.soc_eta;
     if (!eta || d.readings?.soc == null) return nothing;
     const time = fmtTime(eta.at, this.loc);
-    const sameDay = !d.now || localDate(eta.at, d.time_zone) === localDate(d.now, d.time_zone);
+    // Same time zone as the clock time shown (the HA profile may use the browser zone).
+    const tz = this.loc.timeZone;
+    const sameDay = !d.now || localDate(eta.at, tz) === localDate(d.now, tz);
     return html`<div class="eta muted small ${eta.kind}">${this.tr(`eta.${eta.kind}`)
       .replace("{soc}", fmtNumber(eta.soc, 0, "%", this.loc))
       .replace("{time}", sameDay ? time : this.tr("eta.tomorrow").replace("{time}", time))}</div>`;
