@@ -371,3 +371,18 @@ def test_no_shortage_when_the_normal_setpoint_covers_the_house():
     )
     assert reserved(p) == []
     assert sells(p)
+
+
+def test_normal_setpoint_is_clamped_to_the_installation():
+    # +10 kW normal setpoint, but the grid connection only imports 3 kW: 4 kW house drains.
+    slots = [PlanSlot(p.start, p.end, p.buy, 0.40) for p in day_slots(DAY, [0.30] * 96)]
+    house = {slots[0].start: Expected(4000.0, 4000.0)}
+    points = _soc_forecast(
+        slots[:1],
+        20.0,
+        settings(normal_setpoint_w=10000),
+        limits(max_grid_import_w=3000),
+        slots[0].start,
+        load=house,
+    )
+    assert points is not None and points[1][1] < 20.0

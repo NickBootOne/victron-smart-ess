@@ -47,7 +47,7 @@ from statistics import fmean
 from .consumption import Expected
 from .full_charge import TAPER_QUARTERS
 from .models import Action, DaySummary, Plan, PlanSlot, PriceSlot
-from .power import battery_charge_w, charge_setpoint, sell_setpoint
+from .power import battery_charge_w, charge_setpoint, clamp_setpoint, sell_setpoint
 from .settings import Horizon, InstallationLimits, Settings, Strategy
 from .solar import ChargeTarget, charge_target
 
@@ -432,7 +432,7 @@ def build_plan(inp: PlanInput) -> Plan:
         elif slot.action is Action.SELL:
             slot.power_w = sell_setpoint(settings, limits)
         else:
-            slot.power_w = settings.normal_setpoint_w
+            slot.power_w = clamp_setpoint(settings.normal_setpoint_w, limits)
 
     load = inp.expected_load if settings.consumption_planning else {}
     if load and strategy is Strategy.BALANCED and inp.soc is not None:
@@ -695,6 +695,7 @@ def _soc_forecast(
                 settings=settings,
                 capacity=capacity,
                 bms_w=bms_w,
+                normal_w=clamp_setpoint(settings.normal_setpoint_w, limits),
                 hours=hours,
             )
             until_full = until_full and not (slot.action is Action.CHARGE and level >= 100)
@@ -733,6 +734,7 @@ def _step_with_load(
     settings: Settings,
     capacity: float,
     bms_w: int | None,
+    normal_w: int,
     hours: float = QUARTER_H,
 ) -> float:
     """SoC after one quarter: the battery takes ``grid setpoint - net load`` (AC side).
@@ -759,7 +761,7 @@ def _step_with_load(
         return move(slot.power_w - expected.net_w, house_floor(settings), limit)
     if slot.action is Action.SELL and level > settings.min_sell_soc:
         return move(slot.power_w - expected.net_w, settings.min_sell_soc, 100.0)
-    return move(settings.normal_setpoint_w - expected.net_w, house_floor(settings), 100.0)
+    return move(normal_w - expected.net_w, house_floor(settings), 100.0)
 
 
 def _reserve_for_house(
@@ -805,7 +807,8 @@ def _reserve_for_house(
             expected = load.get(slot.start)
             short = (
                 expected is not None
-                and expected.net_w > settings.normal_setpoint_w  # the battery must supply it
+                # the battery must supply it: the house needs more than normal ESS imports
+                and expected.net_w > clamp_setpoint(settings.normal_setpoint_w, limits)
                 and level is not None
                 and level <= floor
                 and slot.buy is not None
@@ -822,4 +825,4 @@ def _reserve_for_house(
         victim.action = Action.IDLE
         victim.reasons = [r for r in victim.reasons if r != "trade_margin_ok"]
         victim.rejected.append("reserve_for_house")
-        victim.power_w = settings.normal_setpoint_w
+        victim.power_w = clamp_setpoint(settings.normal_setpoint_w, limits)
