@@ -10,15 +10,17 @@ Reads the ``forecast`` attribute of the Zonneplan ONE integration's tariff senso
 * ``price_tax_excluded`` excludes energy tax but still includes VAT and Zonneplan's markup;
   it is NOT the feed-in compensation.
 * Newer versions add ``epex_price`` and ``return_price`` (already EUR/kWh) per quarter.
-  ``return_price = (price_tax_excluded - 0.02) / 1.21 + 0.02`` with a 10 % "zonnebonus"
-  while the sun is up and the price is positive.
+  It is an estimate by that integration, not a price from the Zonneplan API.
+* From 2027 the purchase surcharge is only paid back in daylight, as part of the
+  "zonnebonus". Zonneplan ONE 2026.12.1 and newer follow this. Older versions keep adding
+  EUR 0.02 to every quarter; those values are dropped for 2027 (``_outdated_return``).
 * The legacy hourly ``forecast`` uses ``datetime`` + ``electricity_price`` (scaled).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..engine.models import RawPrice
@@ -27,10 +29,25 @@ from .base import ProviderResult, dig, parse_datetime, to_float
 SCALE = 10_000_000
 SOURCE = "zonneplan"
 
+# 1 January 2027 00:00 in the Netherlands: start of the new feed-in terms.
+TERMS_2027 = datetime(2026, 12, 31, 23, tzinfo=UTC)
+OLD_MARKUP = 0.02  # EUR/kWh that Zonneplan ONE before 2026.12.1 adds to the market price
+OLD_BONUS = 1.1
+
 
 def _scaled(value: Any) -> float | None:
     number = to_float(value)
     return None if number is None else number / SCALE
+
+
+def _outdated_return(
+    item: Mapping[str, Any], start: datetime, market: float | None, value: float | None
+) -> bool:
+    """True for a 2027 feed-in price that was calculated with the terms of 2026."""
+    if start < TERMS_2027 or market is None or value is None or "return_price_base" in item:
+        return False
+    old = market + OLD_MARKUP
+    return any(abs(value - old * factor) < 1e-6 for factor in (1.0, OLD_BONUS))
 
 
 def parse(
@@ -62,14 +79,20 @@ def parse(
             continue
         if end is None:
             end = start + timedelta(hours=1)
+        market = to_float(item.get("epex_price"))
+        return_price = to_float(item.get("return_price"))
+        if _outdated_return(item, start, market, return_price):
+            return_price = None
+            if "zonneplan_return_outdated" not in result.warnings:
+                result.warnings.append("zonneplan_return_outdated")
         result.prices.append(
             RawPrice(
                 start=start,
                 end=end,
                 consumer_price=incl,
                 consumer_price_excl_tax=excl,
-                market_price=to_float(item.get("epex_price")),
-                return_price=to_float(item.get("return_price")),
+                market_price=market,
+                return_price=return_price,
                 source=SOURCE,
             )
         )

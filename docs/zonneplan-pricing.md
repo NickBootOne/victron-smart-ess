@@ -5,10 +5,10 @@
 Use the **Zonneplan ONE** custom integration (`zonneplan_one`, installed through HACS).
 Its quarter-hour tariff sensor carries the full price `forecast` for today and tomorrow.
 
-The newer **Zonneplan** integration in Home Assistant core (`zonneplan`, 2026) only
-exposes current, next-hour and daily low/high prices. It has no forecast attribute and no
-price service, so it cannot feed a quarter-hour planner. The wizard rejects such a sensor
-with *no price data*. Support will be added once core exposes the forecast.
+The **Zonneplan** integration in Home Assistant core (`zonneplan`) is not supported yet.
+Its sensors have no forecast attribute, so the wizard rejects them with *no price data*.
+Since Home Assistant 2026.12 it has an action, `zonneplan.get_electricity_prices`, that
+returns purchase prices but no feed-in prices. See issue #10.
 
 ## How Zonneplan data is read
 
@@ -30,9 +30,27 @@ sensor. Victron Smart ESS reads it directly; no template sensors are needed.
 ### Sell price
 
 - `price_tax_excluded` is **not** what you receive for feed-in.
-- Newer Zonneplan versions provide `return_price`, which is the compensation already
-  derived. It is used when the sell model is `provider_return`.
-- Without `return_price`, the formula below is used as a fallback.
+- Newer Zonneplan ONE versions provide `return_price`. It is used when the sell model is
+  `provider_return`. Zonneplan ONE calculates it from the purchase price; your bill decides.
+- **Without `return_price` the quarter has no sell price.** Nothing is sold automatically in
+  it, and savings that depend on it are not counted. The card says so. The price is never
+  replaced by an estimate. If your provider supplies no feed-in price, choose the `formula`
+  or `market` model yourself.
+
+### Zonneplan from 1 January 2027
+
+Based on [Zonneplan's 2027 terms](https://www.zonneplan.nl/energie/wijzigingen-in-onze-productvoorwaarden-2027)
+and the Zonneplan ONE source:
+
+- Net metering ends. You receive the market price, and between sunrise and sunset also the
+  Zonnebonus: 10 % plus the purchase surcharge, for at most 7,500 kWh per year.
+- Per quarter you receive at least half of the bare purchase price, until 2030. Quarters
+  with a negative market price stay negative.
+- Zonneplan ONE **2026.12.1** or newer applies this in `return_price`. Older versions keep
+  adding €0.02 to every quarter. Those values are recognised and ignored for 2027, and the
+  card asks you to update Zonneplan ONE.
+- The yearly limit and the rule that a calendar month is never negative on average are not
+  part of `return_price`, so the planner does not know them.
 
 ## Tariff model (Settings → Prices)
 
