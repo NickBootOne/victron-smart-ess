@@ -155,6 +155,26 @@ def test_fill_gain_counts_rejected_quarters(horizon):
     assert charges(plan) == []
 
 
+def test_forecast_drains_when_the_grid_limit_is_too_low_to_hold():
+    slots = day_slots(DEC_24, PRICES_24)
+    load = {s.start: Expected(house_w=9000.0, net_w=9000.0) for s in slots}
+    now = datetime.combine(DEC_24, time(4, 0), AMS)
+    plan = build_plan(
+        PlanInput(
+            slots,
+            owner_settings(),
+            limits(max_grid_import_w=5000),
+            now,
+            AMS,
+            soc=95.0,
+            solar_kwh={DEC_24: 2.0},
+            expected_load=load,
+        )
+    )
+    # 4 kW for a quarter from a 32 kWh battery, after the one-way loss
+    assert plan.soc_forecast[1][1] == pytest.approx(95 - 1 / 0.9**0.5 / 32 * 100, abs=0.1)
+
+
 def test_kept_battery_is_not_topped_up_at_the_morning_price():
     # The night of 24 December from a full battery on, with a house that uses 1.5 kW:
     # before, it dropped to 89 % during the cheapest hours and charged again from 06:00.

@@ -53,6 +53,7 @@ from .power import (
     battery_charge_w,
     charge_setpoint,
     clamp_setpoint,
+    hold_setpoint,
     sell_setpoint,
 )
 from .settings import Horizon, InstallationLimits, Settings, Strategy
@@ -736,6 +737,7 @@ def _soc_forecast(
                 capacity=capacity,
                 bms_w=bms_w,
                 normal_w=clamp_setpoint(settings.normal_setpoint_w, limits),
+                hold_w=hold_setpoint(expected.net_w, settings, limits),
                 hours=hours,
             )
             until_full = until_full and not (slot.action is Action.CHARGE and level >= 100)
@@ -775,6 +777,7 @@ def _step_with_load(
     capacity: float,
     bms_w: int | None,
     normal_w: int,
+    hold_w: int,
     hours: float = QUARTER_H,
 ) -> float:
     """SoC after one quarter: the battery takes ``grid setpoint - net load`` (AC side).
@@ -801,12 +804,11 @@ def _step_with_load(
         return move(slot.power_w - expected.net_w, house_floor(settings), limit)
     if slot.action is Action.SELL and level > settings.min_sell_soc:
         return move(slot.power_w - expected.net_w, settings.min_sell_soc, 100.0)
-    if (
-        slot.action is Action.CHARGE
-        and expected.net_w > normal_w
-        and (slot.charge_limit_soc is None or level <= limit + HOLD_ABOVE_TARGET)
+    if slot.action is Action.CHARGE and (
+        slot.charge_limit_soc is None or level <= limit + HOLD_ABOVE_TARGET
     ):
-        return level
+        # Zero while the grid limits allow it; solar surplus still charges.
+        return move(hold_w - expected.net_w, house_floor(settings), 100.0)
     return move(normal_w - expected.net_w, house_floor(settings), 100.0)
 
 

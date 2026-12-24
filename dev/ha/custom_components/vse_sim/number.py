@@ -25,6 +25,7 @@ async def async_setup_platform(
             SolarForecastInput(sim, "today"),
             SolarForecastInput(sim, "tomorrow"),
             SocInput(sim),
+            ExtraLoad(sim),
         ]
     )
 
@@ -63,6 +64,23 @@ class SetpointPermanent(SimNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         self.sim.setpoint_permanent = value
+        self.async_write_ha_state()
+
+
+class ExtraLoad(SimNumber):
+    """Extra house load on top of the daily curve."""
+
+    _attr_native_min_value = 0
+
+    def __init__(self, sim: Sim) -> None:
+        super().__init__(sim, "number", "extra_load", "Extra house load")
+
+    @property
+    def native_value(self) -> float:
+        return self.sim.extra_load_w
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.sim.extra_load_w = value
         self.async_write_ha_state()
 
 

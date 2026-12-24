@@ -43,6 +43,7 @@ class Sim:
     ess_mode: str = "optimized_no_battery_life"
     dess_mode: str = "off"
     load_w: float = 0.0
+    extra_load_w: float = 0.0  # adjustable, to test use above the solar yield
     pv_w: float = 0.0
     battery_w: float = 0.0
     grid_w: float = 0.0
@@ -61,6 +62,7 @@ class Sim:
         local = dt_util.as_local(now)
         hour = local.hour + local.minute / 60
         self.load_w = 450 + 250 * math.sin((hour - 7) / 24 * 2 * math.pi) + random.uniform(-80, 80)
+        self.load_w += self.extra_load_w
         self.pv_w = (
             max(0.0, 2500 * math.sin((hour - 8.5) / 8 * math.pi)) if 8.5 < hour < 16.5 else 0.0
         )
