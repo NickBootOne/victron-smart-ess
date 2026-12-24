@@ -346,8 +346,8 @@ ISSUES = {
     "sell_price_missing": (
         "Feed-in prices are missing",
         "Terugleverprijzen ontbreken",
-        "{title}: automatic selling is on, but your price source gives no feed-in price for some or all of the coming quarters. Nothing is sold automatically in those quarters. Check your price source, or choose another **Sell price model** on the card under Settings > Energy prices. If you do not want to sell, switch off automatic selling. This notice disappears by itself.",
-        "{title}: automatisch verkopen staat aan, maar je prijsbron geeft voor een deel van of alle komende kwartieren geen terugleverprijs. In die kwartieren wordt niets automatisch verkocht. Controleer je prijsbron, of kies op de kaart bij Instellingen > Energieprijzen een ander **Terugleverprijsmodel**. Wil je niet verkopen, zet automatisch verkopen dan uit. Deze melding verdwijnt vanzelf.",
+        "{title}: automatic selling is on, but your price source gives no feed-in price for some or all of the coming quarters. Nothing is sold automatically in those quarters. Check your price source, or choose another **Sell price model** on the card under Settings > Energy prices. If you do not want to sell, switch off automatic selling. This notice disappears by itself once it is solved.",
+        "{title}: automatisch verkopen staat aan, maar je prijsbron geeft voor een deel van of alle komende kwartieren geen terugleverprijs. In die kwartieren wordt niets automatisch verkocht. Controleer je prijsbron, of kies op de kaart bij Instellingen > Energieprijzen een ander **Terugleverprijsmodel**. Wil je niet verkopen, zet automatisch verkopen dan uit. Deze melding verdwijnt vanzelf zodra dit is opgelost.",
     ),
 }
 

@@ -590,7 +590,7 @@
     },
     "sell_price_missing": {
       "title": "Feed-in prices are missing",
-      "description": "{title}: automatic selling is on, but your price source gives no feed-in price for some or all of the coming quarters. Nothing is sold automatically in those quarters. Check your price source, or choose another **Sell price model** on the card under Settings > Energy prices. If you do not want to sell, switch off automatic selling. This notice disappears by itself."
+      "description": "{title}: automatic selling is on, but your price source gives no feed-in price for some or all of the coming quarters. Nothing is sold automatically in those quarters. Check your price source, or choose another **Sell price model** on the card under Settings > Energy prices. If you do not want to sell, switch off automatic selling. This notice disappears by itself once it is solved."
     }
   },
   "exceptions": {

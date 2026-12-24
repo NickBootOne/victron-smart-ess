@@ -590,7 +590,7 @@
     },
     "sell_price_missing": {
       "title": "Terugleverprijzen ontbreken",
-      "description": "{title}: automatisch verkopen staat aan, maar je prijsbron geeft voor een deel van of alle komende kwartieren geen terugleverprijs. In die kwartieren wordt niets automatisch verkocht. Controleer je prijsbron, of kies op de kaart bij Instellingen > Energieprijzen een ander **Terugleverprijsmodel**. Wil je niet verkopen, zet automatisch verkopen dan uit. Deze melding verdwijnt vanzelf."
+      "description": "{title}: automatisch verkopen staat aan, maar je prijsbron geeft voor een deel van of alle komende kwartieren geen terugleverprijs. In die kwartieren wordt niets automatisch verkocht. Controleer je prijsbron, of kies op de kaart bij Instellingen > Energieprijzen een ander **Terugleverprijsmodel**. Wil je niet verkopen, zet automatisch verkopen dan uit. Deze melding verdwijnt vanzelf zodra dit is opgelost."
     }
   },
   "exceptions": {
