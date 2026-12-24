@@ -337,6 +337,18 @@ ISSUES = {
         "{title}: these entities do not exist (renamed or removed?): {entities}. Open the integration options to select them again.",
         "{title}: deze entiteiten bestaan niet (hernoemd of verwijderd?): {entities}. Open de integratie-opties om ze opnieuw te kiezen.",
     ),
+    "zonneplan_outdated": (
+        "Zonneplan ONE needs an update",
+        "Zonneplan ONE moet bijgewerkt worden",
+        "{title}: your version of Zonneplan ONE still calculates the feed-in prices for 2027 with the old terms. Those prices are not used, so nothing is sold automatically in those quarters. Update Zonneplan ONE to 2026.12.1 or newer in HACS and restart Home Assistant. This notice then disappears by itself.",
+        "{title}: jouw versie van Zonneplan ONE berekent de terugleverprijzen voor 2027 nog met de oude voorwaarden. Die prijzen worden niet gebruikt, dus in die kwartieren wordt niets automatisch verkocht. Werk Zonneplan ONE in HACS bij naar 2026.12.1 of nieuwer en herstart Home Assistant. Deze melding verdwijnt daarna vanzelf.",
+    ),
+    "sell_price_missing": (
+        "Feed-in prices are missing",
+        "Terugleverprijzen ontbreken",
+        "{title}: automatic selling is on, but your price source gives no feed-in price for some or all of the coming quarters. Nothing is sold automatically in those quarters. Check your price source, or choose another **Sell price model** on the card under Settings > Energy prices. If you do not want to sell, switch off automatic selling. This notice disappears by itself once it is solved.",
+        "{title}: automatisch verkopen staat aan, maar je prijsbron geeft voor een deel van of alle komende kwartieren geen terugleverprijs. In die kwartieren wordt niets automatisch verkocht. Controleer je prijsbron, of kies op de kaart bij Instellingen > Energieprijzen een ander **Terugleverprijsmodel**. Wil je niet verkopen, zet automatisch verkopen dan uit. Deze melding verdwijnt vanzelf zodra dit is opgelost.",
+    ),
 }
 
 FLOW = {

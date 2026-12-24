@@ -4,6 +4,18 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.22
+### Summary
+EN: Home Assistant now warns you when feed-in prices are outdated or missing, without opening the card.
+NL: Home Assistant waarschuwt je nu als terugleverprijzen verouderd zijn of ontbreken, zonder dat je de kaart opent.
+### Highlights
+- 🔔 A notice under Settings > Repairs when Zonneplan ONE is too old for the 2027 feed-in terms
+- 💶 A notice when automatic selling is on but feed-in prices have been missing for an hour
+### Added
+- Both notices say what to do and disappear by themselves once the prices are right.
+### Fixed
+- A notice under Repairs that was solved by changing the configuration now disappears right away.
+
 ## 2026.12.21
 ### Summary
 EN: See what your electricity would have cost without the battery, next to what it cost with it.

@@ -35,6 +35,10 @@ and the result has one of three levels:
   limit is known and recent. It stops when the BMS allows no more charging (0 A) and then
   switches itself off.
 - On unload or reload, the normal setpoint is restored if the integration was controlling.
+- Repairs notices about feed-in prices disappear by themselves once the prices are right:
+  - *Zonneplan ONE needs an update*: the feed-in prices for 2027 use the old terms.
+  - *Feed-in prices are missing*: automatic selling is on, but feed-in prices have been
+    missing for an hour.
 - Repairs issues are created for persistent problems. Notifications are optional and
   configurable per event.
 

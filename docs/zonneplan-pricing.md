@@ -33,7 +33,8 @@ sensor. Victron Smart ESS reads it directly; no template sensors are needed.
 - Newer Zonneplan ONE versions provide `return_price`. It is used when the sell model is
   `provider_return`. Zonneplan ONE calculates it from the purchase price; your bill decides.
 - **Without `return_price` the quarter has no sell price.** Nothing is sold automatically in
-  it, and savings that depend on it are not counted. The card says so. The price is never
+  it, and savings that depend on it are not counted. The card says so, and after an hour a
+  notice appears under **Settings → Repairs** if automatic selling is on. The price is never
   replaced by an estimate. If your provider supplies no feed-in price, choose the `formula`
   or `market` model yourself.
 
@@ -48,7 +49,7 @@ and the Zonneplan ONE source:
   with a negative market price stay negative.
 - Zonneplan ONE **2026.12.1** or newer applies this in `return_price`. Older versions keep
   adding €0.02 to every quarter. Those values are recognised and ignored for 2027, and the
-  card asks you to update Zonneplan ONE.
+  card and a notice under **Settings → Repairs** ask you to update Zonneplan ONE.
 - The yearly limit and the rule that a calendar month is never negative on average are not
   part of `return_price`, so the planner does not know them.
 
