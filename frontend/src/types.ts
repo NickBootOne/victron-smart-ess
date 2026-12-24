@@ -26,6 +26,10 @@ export interface DaySavings {
   net_eur: number;
   discharged_kwh: number;
   complete: boolean;
+  /** Electricity cost with and without the battery; null for days before this was tracked. */
+  cost_with_eur?: number | null;
+  cost_without_eur?: number | null;
+  cost_complete?: boolean;
 }
 
 export interface DaySummary {

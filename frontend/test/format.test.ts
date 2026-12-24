@@ -138,4 +138,13 @@ describe("aggregateSavings", () => {
     expect(aggregateSavings({ "2027-02-01": day(1) }, "day").get("2027-02-01")?.complete).toBe(true);
     expect(out.has("2026-11")).toBe(false); // a day without savings data stays unknown
   });
+
+  it("compares the cost with and without the battery only over days that have it", () => {
+    const cost = (without: number, withBattery: number) => ({ ...day(1), cost_without_eur: without, cost_with_eur: withBattery, cost_complete: true });
+    const old = { ...day(1), cost_without_eur: null, cost_with_eur: null, cost_complete: false };
+    const out = aggregateSavings({ "2026-12-01": old, "2026-12-02": cost(5, 3), "2026-12-03": cost(4, 4.5), "2026-11-30": day(1) }, "month");
+    expect(out.get("2026-12")?.cost).toEqual({ without_eur: 9, with_eur: 7.5, complete: false, partial: true });
+    expect(out.get("2026-11")?.cost).toBeNull();
+    expect(aggregateSavings({ "2026-12-02": cost(5, 3) }, "day").get("2026-12-02")?.cost?.complete).toBe(true);
+  });
 });

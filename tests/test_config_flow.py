@@ -15,7 +15,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.victron_smart_ess.config_flow import ZONNEPLAN_LINKS
+from custom_components.victron_smart_ess.config_flow import ZONNEPLAN_LINKS, review_markdown
 from custom_components.victron_smart_ess.const import DOMAIN
 from custom_components.victron_smart_ess.detection import detect_price_entity
 
@@ -173,3 +173,25 @@ def test_help_texts_only_use_known_links(language: str) -> None:
     for flow in ("config", "options"):
         for step in ("zonneplan_install", "zonneplan_setup", "zonneplan_waiting"):
             assert "https://" in texts[flow]["step"][step]["description"].format(**ZONNEPLAN_LINKS)
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", ("| | Role |", "Price entity", "required, missing", "ok (writable)")),
+        ("nl", ("| | Functie |", "Prijsentiteit", "verplicht, ontbreekt", "in orde (schrijfbaar)")),
+    ],
+)
+async def test_review_table_is_translated(
+    hass: HomeAssistant, freezer, language: str, expected: tuple[str, ...]
+) -> None:
+    freezer.move_to(NOW)
+    hass.config.language = language
+    set_states(hass)
+    data = entry_data()
+    del data["entities"]["battery_soc"]
+    table = await review_markdown(hass, data)
+    for text in expected:
+        assert text in table
+    for key in ("battery_soc", "grid_setpoint_temporary", "price_entity"):
+        assert f"| {key} |" not in table  # names, not keys

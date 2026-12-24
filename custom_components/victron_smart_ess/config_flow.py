@@ -14,6 +14,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector as sel
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -123,11 +124,35 @@ def validate_roles(
     return errors
 
 
-def review_markdown(hass: HomeAssistant, data: dict[str, Any]) -> str:
+async def _review_texts(hass: HomeAssistant) -> tuple[dict[str, str], dict[str, str]]:
+    """(role names, review texts) in the language of this Home Assistant."""
+    language = hass.config.language
+    fields = await async_get_translations(hass, language, "config", [DOMAIN])
+    names = {
+        key.rsplit(".", 1)[1]: text
+        for step in ("price_entity", "victron", "measurements")
+        for key, text in fields.items()
+        if key.startswith(f"component.{DOMAIN}.config.step.{step}.data.")
+    }
+    selectors = await async_get_translations(hass, language, "selector", [DOMAIN])
+    prefix = f"component.{DOMAIN}.selector.review.options."
+    texts = {k.removeprefix(prefix): v for k, v in selectors.items() if k.startswith(prefix)}
+    return names, texts
+
+
+async def review_markdown(hass: HomeAssistant, data: dict[str, Any]) -> str:
     """Markdown table of all selected entities with value, availability and status."""
+    names, texts = await _review_texts(hass)
+
+    def t(key: str) -> str:
+        return texts.get(key, key)
+
     entities: dict[str, Any] = data.get(CONF_ENTITIES, {})
     method = data.get(CONF_CONTROL_METHOD, CONTROL_TEMPORARY)
-    lines = ["| | Role | Entity | Value | Status |", "|---|---|---|---|---|"]
+    lines = [
+        f"| | {t('role')} | {t('entity')} | {t('value')} | {t('status')} |",
+        "|---|---|---|---|---|",
+    ]
     rows: list[tuple[str, str]] = [("price_entity", data.get(CONF_PRICE_ENTITY, ""))]
     if data.get(CONF_SELL_PRICE_ENTITY):
         rows.append(("sell_price_entity", data[CONF_SELL_PRICE_ENTITY]))
@@ -139,6 +164,7 @@ def review_markdown(hass: HomeAssistant, data: dict[str, Any]) -> str:
             rows.append((key, value or ""))
     for key, entity_id in rows:
         role = ROLE_BY_KEY.get(key)
+        name = names.get(key, key)
         required = (
             key in ("price_entity", "battery_soc")
             or (key == "grid_setpoint_temporary" and method == CONTROL_TEMPORARY)
@@ -146,26 +172,26 @@ def review_markdown(hass: HomeAssistant, data: dict[str, Any]) -> str:
         )
         if not entity_id:
             icon = "⛔" if required else "➖"
-            status = "required, missing" if required else "not configured (feature disabled)"
-            lines.append(f"| {icon} | {key} | – | – | {status} |")
+            status = t("missing") if required else t("not_configured")
+            lines.append(f"| {icon} | {name} | – | – | {status} |")
             continue
         state = hass.states.get(entity_id)
         if state is None:
-            lines.append(f"| ⛔ | {key} | `{entity_id}` | – | entity not found |")
+            lines.append(f"| ⛔ | {name} | `{entity_id}` | – | {t('not_found')} |")
             continue
         unit = state.attributes.get("unit_of_measurement") or ""
         value_text = f"{state.state} {unit}".strip()
         if len(value_text) > 24:
             value_text = value_text[:21] + "..."
         if state.state in UNAVAILABLE and key != "grid_setpoint_temporary":
-            icon, status = "⚠️", "unavailable now"
+            icon, status = "⚠️", t("unavailable")
         elif role is not None and not validate_unit(
             role, state.attributes.get("unit_of_measurement")
         ):
-            icon, status = "⚠️", f"unexpected unit (expected {', '.join(role.units)})"
+            icon, status = "⚠️", f"{t('wrong_unit')} {', '.join(role.units)}"
         else:
-            icon, status = "✅", "ok" + (" (writable)" if role and role.writable else "")
-        lines.append(f"| {icon} | {key} | `{entity_id}` | {value_text} | {status} |")
+            icon, status = "✅", t("writable") if role and role.writable else t("ok")
+        lines.append(f"| {icon} | {name} | `{entity_id}` | {value_text} | {status} |")
     return "\n".join(lines)
 
 
@@ -448,7 +474,7 @@ class VictronSmartEssConfigFlow(_FlowLogic, ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="review",
             data_schema=vol.Schema({}),
-            description_placeholders={"table": review_markdown(self.hass, self.data)},
+            description_placeholders={"table": await review_markdown(self.hass, self.data)},
         )
 
 
@@ -556,5 +582,5 @@ class VictronSmartEssOptionsFlow(_FlowLogic, OptionsFlow):
         return self.async_show_form(
             step_id="review",
             data_schema=vol.Schema({}),
-            description_placeholders={"table": review_markdown(self.hass, self.data)},
+            description_placeholders={"table": await review_markdown(self.hass, self.data)},
         )

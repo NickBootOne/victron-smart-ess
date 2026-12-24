@@ -4,6 +4,21 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.21
+### Summary
+EN: See what your electricity would have cost without the battery, next to what it cost with it.
+NL: Zie wat je stroom zonder accu had gekost, naast wat het met accu kostte.
+### Highlights
+- 💶 The History tab compares the electricity cost with and without the battery per day, week, month and year
+- 📱 The mode buttons and the diagnostics tab fit on narrow phones
+- 🇳🇱 Entity names in the diagnostics tab and the last wizard step are now shown in Dutch as well
+### Added
+- Electricity cost without battery, with battery and the difference, below the battery savings. Recorded from this version on.
+### Changed
+- The diagnostics tab shows entity states the way Home Assistant does.
+### Fixed
+- Mode buttons no longer run into each other on a narrow card, and long values stay inside the card.
+
 ## 2026.12.20
 ### Summary
 EN: The setup wizard now helps you get Zonneplan ONE when you choose Zonneplan.

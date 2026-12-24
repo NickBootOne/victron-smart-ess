@@ -530,6 +530,21 @@
         "permanent": "Permanent setpoint (flash, begrensd)"
       }
     },
+    "review": {
+      "options": {
+        "role": "Functie",
+        "entity": "Entiteit",
+        "value": "Waarde",
+        "status": "Status",
+        "ok": "in orde",
+        "writable": "in orde (schrijfbaar)",
+        "missing": "verplicht, ontbreekt",
+        "not_configured": "niet gebruikt",
+        "not_found": "entiteit niet gevonden",
+        "unavailable": "nu niet beschikbaar",
+        "wrong_unit": "onverwachte eenheid, verwacht"
+      }
+    },
     "slot_action": {
       "options": {
         "auto": "Automatisch",

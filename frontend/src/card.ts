@@ -8,6 +8,7 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { renderChart } from "./chart";
 import "./editor";
+import { ROLE_NAMES } from "./role-names";
 import {
   aggregateHistory, aggregateSavings, periodKey, reviewSlots, type PeriodSavings,
   fmtDateTime,
@@ -266,6 +267,13 @@ export class VictronSmartEssCard extends LitElement {
 
   private _metric(label: string, value: string | TemplateResult, cls = "", entityId?: string): TemplateResult {
     return this._link(html`<span class="label">${label}</span><span class="value">${value}</span>`, entityId, `metric ${cls}`);
+  }
+
+  /** State with unit as Home Assistant shows it, or the reported state. */
+  private _stateText(e: Snapshot["entities"][number]): string {
+    const live = e.available ? this.hass?.states?.[e.entity_id] : undefined;
+    const text = live && this.hass?.formatEntityState?.(live);
+    return text || `${e.state ?? "–"}${e.available && e.unit ? ` ${e.unit}` : ""}`;
   }
 
   /** State of a mapped entity as Home Assistant shows it (translated), or null. */
@@ -820,11 +828,29 @@ export class VictronSmartEssCard extends LitElement {
             ${this._metric(this.tr("savings.self_use"), fmtEuro(s.self_use_eur, this.loc), "calc")}
             ${this._metric(this.tr("savings.wear"), fmtEuro(-s.wear_eur, this.loc), "calc")}
           </div>
+          ${this._costComparison(s, running)}
           ${running ? html`<div class="muted small">${this.tr("savings.so_far")}</div>` : s.complete ? nothing : html`<div class="muted small">* ${this.tr("savings.incomplete")}</div>`}`
         : html`<div class="muted small">${this.tr("savings.none")}</div>`}
       <details class="explain"><summary class="muted small">${this.tr("savings.how")}</summary>
-        <div class="muted small">${this.tr("savings.method")}</div></details>
+        <div class="muted small">${this.tr("savings.method")}</div>
+        <div class="muted small">${this.tr("cost.method")}</div></details>
     </section>`;
+  }
+
+  /** Electricity cost of the period without and with the battery, and the difference. */
+  private _costComparison(s: PeriodSavings, running: boolean): TemplateResult {
+    if (!s.cost) return html`<div class="muted small">${this.tr("cost.none")}</div>`;
+    // From the rounded amounts, so the difference matches the two rows above it.
+    const cents = (v: number): number => Math.round(v * 100);
+    const lower = (cents(s.cost.without_eur) - cents(s.cost.with_eur)) / 100;
+    const amount = fmtEuro(Math.abs(lower), this.loc);
+    const text = lower === 0 ? amount : this.tr(lower > 0 ? "cost.lower" : "cost.higher").replace("{amount}", amount);
+    return html`<div class="rows compare">
+        ${this._row(this.tr("cost.without"), fmtEuro(s.cost.without_eur, this.loc))}
+        ${this._row(this.tr("cost.with"), fmtEuro(s.cost.with_eur, this.loc))}
+        ${this._row(this.tr("cost.difference"), html`<b>${text}</b>`)}
+      </div>
+      ${s.cost.partial || (!running && !s.cost.complete) ? html`<div class="muted small">${this.tr("cost.incomplete")}</div>` : nothing}`;
   }
 
   // ------------------------------------------------------------ diagnostics
@@ -901,8 +927,8 @@ export class VictronSmartEssCard extends LitElement {
         <div class="rows">
           ${d.entities.map(
             (e) => this._link(
-              html`<span class="ename"><span>${human(e.role)}</span><span class="mono muted">${e.entity_id}</span></span>
-              <span class="evalue"><span>${e.state ?? "–"}${e.available && e.unit ? ` ${e.unit}` : ""}</span><span class="muted small">${e.age_s === null ? "–" : `${e.age_s} s`}</span></span>`,
+              html`<span class="ename"><span>${ROLE_NAMES[e.role]?.[lang] ?? human(e.role)}</span><span class="mono muted">${e.entity_id}</span></span>
+              <span class="evalue"><span>${this._stateText(e)}</span><span class="muted small">${e.age_s === null ? "–" : `${e.age_s} s`}</span></span>`,
               e.state === null ? undefined : e.entity_id,
               `entity ${e.available ? "" : "bad"}`,
             ),
@@ -970,9 +996,9 @@ export class VictronSmartEssCard extends LitElement {
     .state.good { color: var(--vse-charge); background: color-mix(in srgb, var(--vse-charge) 14%, transparent); }
     .state.warn { color: var(--vse-blocked); background: color-mix(in srgb, var(--vse-blocked) 16%, transparent); }
     .state.bad { color: var(--error-color, #c62828); background: color-mix(in srgb, var(--error-color, #c62828) 14%, transparent); }
-    .modebar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--divider-color); border-radius: 10px; overflow: hidden; }
-    .modebar button { border: none; border-radius: 0; padding: 8px 4px; background: none; font-size: 0.85em; line-height: 1.2; white-space: normal; }
-    .modebar button + button { border-left: 1px solid var(--divider-color); }
+    /* Buttons keep their text on one line and wrap to a next row on a narrow card. */
+    .modebar { display: flex; flex-wrap: wrap; gap: 1px; background: var(--divider-color); border: 1px solid var(--divider-color); border-radius: 10px; overflow: hidden; }
+    .modebar button { flex: 1 1 auto; border: none; border-radius: 0; padding: 8px 10px; background: var(--ha-card-background, var(--card-background-color)); font-size: 0.85em; line-height: 1.2; white-space: nowrap; }
     .modebar button.active { background: var(--primary-color); color: var(--text-primary-color, #fff); }
     .switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
     .switch-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 2px; cursor: pointer; }
@@ -1069,7 +1095,7 @@ export class VictronSmartEssCard extends LitElement {
     .entity { display: flex; justify-content: space-between; gap: 12px; padding: 6px 2px; font-size: 0.92em; }
     .ename, .evalue { display: flex; flex-direction: column; min-width: 0; }
     .ename .mono { font-size: 0.75em; overflow-wrap: anywhere; }
-    .evalue { text-align: right; white-space: nowrap; }
+    .evalue { text-align: right; flex: 0 0 auto; max-width: 50%; overflow-wrap: anywhere; }
     .entity.bad .evalue span:first-child, .entity.bad .ename span:first-child { color: var(--error-color, #c62828); }
     th.measured { border-top: 3px solid var(--vse-charge); } th.calc { border-top: 3px solid var(--vse-soc); }
     tr.bad td { color: var(--error-color, #c62828); }
@@ -1078,7 +1104,7 @@ export class VictronSmartEssCard extends LitElement {
     ul { margin: 0; padding-left: 18px; }
     li.block_all { color: var(--error-color, #c62828); } li.block_trading { color: var(--vse-sell); }
     .toast { position: sticky; bottom: 0; padding: 6px 16px; background: var(--secondary-background-color); font-size: 0.85em; }
-    @media (max-width: 480px) { .body { padding: 10px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .modebar button { font-size: 0.8em; padding: 8px 2px; } }
+    @media (max-width: 480px) { .body { padding: 10px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   `;
 }
 
