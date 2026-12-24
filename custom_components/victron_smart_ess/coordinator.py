@@ -54,7 +54,7 @@ from .engine.full_charge import (
     taper_quarters,
 )
 from .engine.models import Action, Plan
-from .engine.planner import PlanInput, build_plan, house_floor, slot_key
+from .engine.planner import SELLING_STRATEGIES, PlanInput, build_plan, house_floor, slot_key
 from .engine.settings import ControlMode, InstallationLimits, Settings
 from .engine.tariff import apply_tariff
 from .notifications import Notifier
@@ -104,6 +104,25 @@ def limits_from_entry(entry: ConfigEntry) -> InstallationLimits:
     )
 
 
+ISSUE_CODES = (
+    "dess_active",
+    "setpoint_not_restored",
+    "write_failures",
+    "readback_mismatch",
+    "setpoint_entity_unavailable",
+    "price_entity_missing",
+    "entities_missing",
+    "zonneplan_outdated",
+    "sell_price_missing",
+)
+WARNING_ISSUES = {"entities_missing", "zonneplan_outdated", "sell_price_missing"}
+# Feed-in prices must be missing for this long before a repair notice appears.
+SELL_PRICE_MISSING_AFTER = timedelta(hours=1)
+PRICING_DOCS = (
+    "https://github.com/NickBootOne/victron-smart-ess/blob/main/docs/zonneplan-pricing.md"
+)
+
+
 class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(
@@ -141,7 +160,10 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         self.last_error: str | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
         self._refresh_unsub: CALLBACK_TYPE | None = None
-        self._issues: set[str] = set()
+        # Issues that may exist, also from before a reload or restart: the first update
+        # removes the ones that no longer apply.
+        self._issues: set[str] = set(ISSUE_CODES)
+        self._no_sell_price_since: datetime | None = None
         self._shut_down = False
         self._no_charge_since: datetime | None = None  # BMS allows 0 A since
         self._top_since: datetime | None = None  # charging at the top SoC since
@@ -519,7 +541,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         await self._notify(
             previous_action, decision, safety, price_info, soc, full_charge=full_charge
         )
-        self._update_issues(safety, price_info)
+        self._update_issues(safety, price_info, plan, now)
         self._record_history(now, tz, readings, price_info, decision)
         self._learn_consumption(now, tz, readings)
         self._review_quarter(now, tz, plan, decision=decision, readings=readings, soc=soc)
@@ -809,7 +831,38 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         if was_blocked and not blocked:
             await n.send(s, "recovered")
 
-    def _update_issues(self, safety: SafetyResult, prices: dict[str, Any]) -> None:
+    def _sell_price_issues(
+        self, prices: dict[str, Any], plan: Plan | None, now: datetime
+    ) -> tuple[str | None, set[str]]:
+        """(notice to show, notices to leave as they are) about the feed-in prices."""
+        both = {"zonneplan_outdated", "sell_price_missing"}
+        if plan is None or not any(not s.past and s.buy is not None for s in plan.slots):
+            return None, both  # no prices at all right now: that says nothing about these
+        if "sell_price_unavailable" not in plan.notes:
+            self._no_sell_price_since = None
+            return None, set()
+        if "zonneplan_return_outdated" in prices.get("warnings", []):
+            self._no_sell_price_since = None
+            return "zonneplan_outdated", set()
+        settings = self.settings
+        sells = (
+            settings.market_trading
+            and settings.auto_sell
+            and settings.strategy in SELLING_STRATEGIES
+        )
+        if not sells:
+            self._no_sell_price_since = None
+            return None, set()
+        self._no_sell_price_since = self._no_sell_price_since or now
+        if now - self._no_sell_price_since < SELL_PRICE_MISSING_AFTER:
+            # Not long enough for a new notice. One from before a restart stays, so a
+            # notice the user ignored does not come back.
+            return None, {"sell_price_missing"}
+        return "sell_price_missing", set()
+
+    def _update_issues(
+        self, safety: SafetyResult, prices: dict[str, Any], plan: Plan | None, now: datetime
+    ) -> None:
         wanted: dict[str, dict[str, str]] = {}
         codes = safety.codes()
         if "dess_active" in codes:
@@ -829,21 +882,26 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         missing = [e for e in configured if self.hass.states.get(e) is None]
         if missing:
             wanted["entities_missing"] = {"entities": ", ".join(missing)}
+        notice, unchanged = self._sell_price_issues(prices, plan, now)
+        if notice:
+            wanted[notice] = {}
         for code, placeholders in wanted.items():
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
                 f"{self.entry.entry_id}_{code}",
                 is_fixable=False,
-                severity=ir.IssueSeverity.ERROR
-                if code != "entities_missing"
-                else ir.IssueSeverity.WARNING,
+                severity=ir.IssueSeverity.WARNING
+                if code in WARNING_ISSUES
+                else ir.IssueSeverity.ERROR,
+                learn_more_url=PRICING_DOCS if code == notice else None,
                 translation_key=code,
                 translation_placeholders={"title": self.entry.title, **placeholders},
             )
-        for code in self._issues - set(wanted):
+        kept = self._issues & unchanged
+        for code in self._issues - set(wanted) - kept:
             ir.async_delete_issue(self.hass, DOMAIN, f"{self.entry.entry_id}_{code}")
-        self._issues = set(wanted)
+        self._issues = set(wanted) | kept
 
     # -------------------------------------------------------------- actions
     async def async_set_mode(

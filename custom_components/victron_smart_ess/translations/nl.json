@@ -583,6 +583,14 @@
     "entities_missing": {
       "title": "Geconfigureerde entiteiten niet gevonden",
       "description": "{title}: deze entiteiten bestaan niet (hernoemd of verwijderd?): {entities}. Open de integratie-opties om ze opnieuw te kiezen."
+    },
+    "zonneplan_outdated": {
+      "title": "Zonneplan ONE moet bijgewerkt worden",
+      "description": "{title}: jouw versie van Zonneplan ONE berekent de terugleverprijzen voor 2027 nog met de oude voorwaarden. Die prijzen worden niet gebruikt, dus in die kwartieren wordt niets automatisch verkocht. Werk Zonneplan ONE in HACS bij naar 2026.12.1 of nieuwer en herstart Home Assistant. Deze melding verdwijnt daarna vanzelf."
+    },
+    "sell_price_missing": {
+      "title": "Terugleverprijzen ontbreken",
+      "description": "{title}: automatisch verkopen staat aan, maar je prijsbron geeft voor een deel van of alle komende kwartieren geen terugleverprijs. In die kwartieren wordt niets automatisch verkocht. Controleer je prijsbron, of kies op de kaart bij Instellingen > Energieprijzen een ander **Terugleverprijsmodel**. Wil je niet verkopen, zet automatisch verkopen dan uit. Deze melding verdwijnt vanzelf."
     }
   },
   "exceptions": {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,7 +22,17 @@ from custom_components.victron_smart_ess.engine.models import Action
 from custom_components.victron_smart_ess.engine.planner import slot_key
 from custom_components.victron_smart_ess.websocket_api import ws_review
 
-from .conftest import DESS, GRID, PERMANENT, RAM, SOC, entry_data, set_states
+from .conftest import (
+    DESS,
+    GRID,
+    PERMANENT,
+    PRICE,
+    RAM,
+    SOC,
+    entry_data,
+    set_states,
+    zonneplan_state,
+)
 
 BATTERY_POWER = "sensor.garage_gx_device_dc_battery_power"
 NOW = "2026-12-09T02:05:00+01:00"
@@ -729,3 +740,124 @@ async def test_permanent_setpoint_is_not_rewritten_for_small_changes(
     assert c.data.decision.setpoint_w == 1400 and len(writes) == count
     await c._on_refresh_tick(c.data.now)  # the refresh timer must not bypass this
     assert len(writes) == count
+
+
+async def _price_case(hass: HomeAssistant, freezer, change, **settings):
+    """An installation after net metering, with every price item passed to ``change``."""
+    freezer.move_to(NOW)
+    set_states(hass)
+    attrs = zonneplan_state()["attributes"]
+    good = {**attrs, "forecast": [dict(i) for i in attrs["forecast"]]}
+    bad = {**attrs, "forecast": [change(dict(i)) for i in attrs["forecast"]]}
+    hass.states.async_set(PRICE, "0.25", bad)
+    entry = await setup_entry(hass)
+    tariff = {"netting_enabled": False, **settings.pop("tariff", {})}
+    entry.runtime_data.settings_manager.update({"tariff": tariff, **settings})
+    await entry.runtime_data.async_refresh()
+    return entry, good, bad
+
+
+def _no_return(item):
+    item.pop("return_price", None)
+    return item
+
+
+def _notice(hass: HomeAssistant, entry: MockConfigEntry, code: str):
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"{entry.entry_id}_{code}")
+
+
+async def test_missing_feed_in_price_notice_comes_after_an_hour_and_goes(
+    hass: HomeAssistant, freezer
+) -> None:
+    entry, good, bad = await _price_case(hass, freezer, _no_return)
+    c = entry.runtime_data
+    freezer.tick(59 * 60)
+    await c.async_refresh()
+    assert _notice(hass, entry, "sell_price_missing") is None
+    freezer.tick(60)
+    await c.async_refresh()
+    issue = _notice(hass, entry, "sell_price_missing")
+    assert issue and issue.severity is ir.IssueSeverity.WARNING
+    assert _notice(hass, entry, "zonneplan_outdated") is None
+
+    # A short outage of all prices says nothing, and a reload keeps an ignored notice.
+    hass.states.async_set(PRICE, "unavailable", {})
+    await c.async_refresh()
+    assert _notice(hass, entry, "sell_price_missing")
+    ir.async_ignore_issue(hass, DOMAIN, issue.issue_id, True)
+    hass.states.async_set(PRICE, "0.25", bad)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _notice(hass, entry, "sell_price_missing").dismissed_version
+
+    # Fixed: also removed when it dates from before the reload.
+    hass.states.async_set(PRICE, "0.25", good)
+    await entry.runtime_data.async_refresh()
+    assert _notice(hass, entry, "sell_price_missing") is None
+
+
+async def test_a_short_gap_in_feed_in_prices_restarts_the_wait(
+    hass: HomeAssistant, freezer
+) -> None:
+    entry, good, bad = await _price_case(hass, freezer, _no_return)
+    c = entry.runtime_data
+    for minutes, attrs in ((50, good), (5, bad), (50, bad)):
+        freezer.tick(minutes * 60)
+        hass.states.async_set(PRICE, "0.25", attrs)
+        await c.async_refresh()
+        assert _notice(hass, entry, "sell_price_missing") is None
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"tariff": {"netting_enabled": True}},
+        {"auto_sell": False},
+        {"market_trading": False},
+        {"strategy": "max_self_consumption"},
+        {"tariff": {"sell_model": "market"}},
+    ],
+)
+async def test_no_feed_in_notice_when_the_price_is_not_needed(
+    hass: HomeAssistant, freezer, settings
+) -> None:
+    entry, _, _ = await _price_case(hass, freezer, _no_return, **settings)
+    for _ in range(2):
+        freezer.tick(2 * 3600)
+        await entry.runtime_data.async_refresh()
+    assert _notice(hass, entry, "sell_price_missing") is None
+
+
+async def test_outdated_zonneplan_notice(hass: HomeAssistant, freezer, monkeypatch) -> None:
+    """Shown at once, also without automatic selling, and gone after the update."""
+    start = datetime(2026, 12, 8, tzinfo=UTC)
+    monkeypatch.setattr("custom_components.victron_smart_ess.providers.zonneplan.TERMS_2027", start)
+
+    def old_formula(item):
+        excl = item["price_tax_excluded"]["amount"] / 1e7
+        item["return_price"] = (excl - 0.02) / 1.21 + 0.02
+        return item
+
+    def new_formula(item):
+        return {**item, "return_price": 0.05, "return_price_base": 0.05}
+
+    entry, _, bad = await _price_case(hass, freezer, old_formula, auto_sell=False)
+    c = entry.runtime_data
+    issue = _notice(hass, entry, "zonneplan_outdated")
+    assert issue and issue.severity is ir.IssueSeverity.WARNING
+    c.settings_manager.update({"auto_sell": True})
+    freezer.tick(2 * 3600)
+    await c.async_refresh()
+    assert _notice(hass, entry, "zonneplan_outdated")
+    assert _notice(hass, entry, "sell_price_missing") is None  # one notice per cause
+
+    c.settings_manager.update({"tariff": {"netting_enabled": True}})
+    await c.async_refresh()
+    assert _notice(hass, entry, "zonneplan_outdated") is None  # netting: price not needed
+    c.settings_manager.update({"tariff": {"netting_enabled": False}})
+    await c.async_refresh()
+    assert _notice(hass, entry, "zonneplan_outdated")
+    fixed = {**bad, "forecast": [new_formula(i) for i in bad["forecast"]]}
+    hass.states.async_set(PRICE, "0.25", fixed)
+    await c.async_refresh()
+    assert _notice(hass, entry, "zonneplan_outdated") is None
