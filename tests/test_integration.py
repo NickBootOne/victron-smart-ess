@@ -727,3 +727,5 @@ async def test_permanent_setpoint_is_not_rewritten_for_small_changes(
     await c.async_refresh()
     await hass.async_block_till_done()
     assert c.data.decision.setpoint_w == 1400 and len(writes) == count
+    await c._on_refresh_tick(c.data.now)  # the refresh timer must not bypass this
+    assert len(writes) == count

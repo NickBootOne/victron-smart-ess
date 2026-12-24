@@ -233,7 +233,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             decision.setpoint_w,
             simulation=self.settings.simulation,
             active=True,
-            deadband_w=self.settings.setpoint_deadband_w,
+            deadband_w=self._deadband_w(decision),
             refresh_s=self.settings.refresh_interval_s,
         )
 
@@ -561,6 +561,15 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         except SettingsValidationError as err:
             self.last_error = f"charge_until_full_not_reset: {', '.join(err.errors)}"
 
+    def _deadband_w(self, decision: Decision) -> int:
+        """Smallest setpoint change worth writing."""
+        deadband = self.settings.setpoint_deadband_w
+        if decision.hold and self.control_method == CONTROL_PERMANENT:
+            # Following the house would write to flash all the time; the battery covers
+            # the difference instead.
+            return max(deadband, PERMANENT_HOLD_DEADBAND_W)
+        return deadband
+
     async def _actuate(self, decision: Decision, safety: SafetyResult) -> None:
         settings = self.settings
         if settings.simulation:
@@ -584,16 +593,11 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 else:
                     await self.actuator.release(settings.normal_setpoint_w)
                 return
-            deadband = settings.setpoint_deadband_w
-            if decision.hold and self.control_method == CONTROL_PERMANENT:
-                # Following the house would write to flash all the time; the battery covers
-                # the difference instead.
-                deadband = max(deadband, PERMANENT_HOLD_DEADBAND_W)
             await self.actuator.apply(
                 decision.setpoint_w,
                 simulation=False,
                 active=decision.active,
-                deadband_w=deadband,
+                deadband_w=self._deadband_w(decision),
                 refresh_s=settings.refresh_interval_s,
                 force=not safety.control_allowed,
             )
