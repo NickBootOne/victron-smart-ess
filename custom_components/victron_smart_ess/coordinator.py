@@ -40,6 +40,7 @@ from .const import (
     CONTROL_PERMANENT,
     CONTROL_TEMPORARY,
     DOMAIN,
+    PERMANENT_HOLD_DEADBAND_W,
     UPDATE_INTERVAL_S,
     VERSION,
 )
@@ -224,7 +225,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         if self.data is None or self.settings.simulation:
             return
         decision = self.data.decision
-        if decision.setpoint_w is None or decision.action not in (Action.CHARGE, Action.SELL):
+        if decision.setpoint_w is None or not decision.active:
             return
         if not self.data.safety.control_allowed:
             return
@@ -418,6 +419,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         individual = self._multi_reading("battery_soc_individual", now)
         full_charge = self._full_charge(now, soc, individual)
         temp = self._role_reading("battery_temperature", now)
+        today = now.astimezone(tz).date()
         grid = self._role_reading("grid_power", now, POWER_FACTORS)
 
         plan: Plan | None = None
@@ -431,7 +433,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                     tz=tz,
                     overrides=self.settings_manager.overrides,
                     soc=soc.value,
-                    solar_kwh=self._read_solar(now, now.astimezone(tz).date()),
+                    solar_kwh=self._read_solar(now, today),
                     charge_until_full=full_charge
                     in (FullChargeStatus.ACTIVE, FullChargeStatus.BMS_BLOCKED),
                     taper_quarters=taper_quarters(self._taper_minutes),
@@ -493,6 +495,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 last_action=self.last_action,
                 force_until=force_until,
                 full_charge=full_charge,
+                rest_power_w=self._rest_power_w(now, grid),
             )
         )
 
@@ -532,6 +535,18 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             full_charge=full_charge,
         )
 
+    def _rest_power_w(self, now: datetime, grid: Reading) -> float | None:
+        """Grid power at which the battery neither charges nor discharges, measured now."""
+        battery = self._role_reading("battery_power", now, POWER_FACTORS)
+        max_age = self.settings.max_sensor_age_s
+        if (
+            grid.value is None
+            or battery.value is None
+            or any(r.age_s is None or r.age_s > max_age for r in (grid, battery))
+        ):
+            return None
+        return grid.value - battery.value
+
     def _finish_full_charge(self, now: datetime) -> None:
         """The battery is full: switch off, so the next charge stops at the normal limit."""
         self._no_charge_since = None
@@ -569,12 +584,16 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 else:
                     await self.actuator.release(settings.normal_setpoint_w)
                 return
-            active = decision.action in (Action.CHARGE, Action.SELL)
+            deadband = settings.setpoint_deadband_w
+            if decision.hold and self.control_method == CONTROL_PERMANENT:
+                # Following the house would write to flash all the time; the battery covers
+                # the difference instead.
+                deadband = max(deadband, PERMANENT_HOLD_DEADBAND_W)
             await self.actuator.apply(
                 decision.setpoint_w,
                 simulation=False,
-                active=active,
-                deadband_w=settings.setpoint_deadband_w,
+                active=decision.active,
+                deadband_w=deadband,
                 refresh_s=settings.refresh_interval_s,
                 force=not safety.control_allowed,
             )
@@ -732,6 +751,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         s = self.settings
         n = self.notifier
         reason = decision.reason
+        reasons = (reason, *decision.blocked)
         if decision.action is Action.CHARGE and previous is not Action.CHARGE:
             await n.send(s, "charge_start", reason=reason)
         if previous is Action.CHARGE and decision.action is not Action.CHARGE:
@@ -747,7 +767,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             buy is not None and buy < 0,
             price=f"{buy:.3f}" if buy is not None else "",
         )
-        await n.edge(s, "max_soc_reached", reason == "max_soc_reached", soc=soc.value)
+        await n.edge(s, "max_soc_reached", "max_soc_reached" in reasons, soc=soc.value)
         await n.edge(s, "battery_full", full_charge is FullChargeStatus.FULL, soc=soc.value)
         await n.edge(s, "min_sell_soc_reached", reason == "min_sell_soc_reached", soc=soc.value)
         codes = safety.codes()

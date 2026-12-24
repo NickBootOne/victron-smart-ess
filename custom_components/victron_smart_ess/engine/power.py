@@ -10,6 +10,10 @@ from __future__ import annotations
 
 from .settings import InstallationLimits, Settings
 
+# Above a lowered solar target by more than this (SoC %) the battery is not held: using
+# energy makes room for the expected sun.
+HOLD_ABOVE_TARGET = 2.0
+
 
 def _cap(value: int, *limits: int) -> int:
     for limit in limits:
@@ -48,6 +52,14 @@ def sell_setpoint(settings: Settings, limits: InstallationLimits) -> int:
     """Export setpoint (negative) for selling."""
     power = _cap(int(settings.sell_power_w), limits.max_discharge_power_w, limits.max_grid_export_w)
     return -power
+
+
+def hold_setpoint(rest_power_w: float, settings: Settings, limits: InstallationLimits) -> int:
+    """Setpoint at which the battery rests: the grid supplies what the house uses now.
+
+    Rounded to 10 W, and never below the normal setpoint so solar surplus is still stored.
+    """
+    return clamp_setpoint(max(round(rest_power_w / 10) * 10, settings.normal_setpoint_w), limits)
 
 
 def clamp_setpoint(value: int, limits: InstallationLimits) -> int:

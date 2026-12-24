@@ -68,7 +68,8 @@ target  = max_charge_soc − surplus / battery_capacity × 100   (never below so
   reach it are added to the plan (`charge_target_fill`), as long as charging saves at least
   `solar_fill_min_margin` compared with buying the energy later (`expected future buy
   price − buy / efficiency − wear ≥ solar_fill_min_margin`). The stricter `min_margin` does
-  not apply to these quarters: winter price spreads are small. A quarter that only breaks
+  not apply to these quarters: winter price spreads are small. The expected price is the
+  average of all later quarters that cost more than the charge quarter itself. A quarter that only breaks
   even is skipped, so once the cheap night has passed the engine does not chase the target
   at daytime prices. The battery level at the start of
   a future day is unknown and assumed empty, so the plan may show more quarters than
@@ -185,6 +186,16 @@ With `consumption_planning` on (default) and a ready profile:
 - **Charging stops** at `max_charge_soc` (95 %), unless
   [charge until completely full](#charge-until-completely-full) is on. It restarts only below
   `restart_charge_soc` (90 %). This hysteresis prevents toggling.
+- **A full battery is kept in cheap quarters** (`holding_battery`). When a charge quarter
+  is planned but the battery has enough energy, the grid also supplies the house. The
+  setpoint follows the measured use (`grid power − battery power`), so the battery rests
+  instead of emptying in the cheapest hours.
+  - The setpoint is never below the normal one: solar surplus still charges the battery.
+  - Outside planned charge quarters the battery supplies the house as usual.
+  - More than 2 % above a lowered solar target the battery is not kept: using energy makes
+    room for the sun.
+  - It needs battery power and grid power. When one is not configured, unavailable or older
+    than `max_sensor_age_s`, the normal setpoint is used.
 - **Selling stops** at `min_sell_soc` (60 %). It restarts above `restart_sell_soc` (65 %).
 - **Battery choice:** with several batteries, charging uses the highest SoC and selling
   uses the lowest SoC.

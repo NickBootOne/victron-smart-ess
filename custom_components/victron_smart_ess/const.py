@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "victron_smart_ess"
 NAME: Final = "Victron Smart ESS"
-VERSION: Final = "2026.12.17"  # kept in sync by scripts/version.py
+VERSION: Final = "2026.12.18"  # kept in sync by scripts/version.py
 
 # Config entry schema version (independent of the software version)
 CONFIG_VERSION: Final = 1
@@ -27,6 +27,9 @@ CONTROL_PERMANENT: Final = "permanent"
 
 # Permanent setpoint writes go to flash: limit how often they happen.
 PERMANENT_MIN_WRITE_INTERVAL_S: Final = 60
+# While a full battery is held the setpoint follows the house; with the permanent setpoint
+# only when the difference is at least this large.
+PERMANENT_HOLD_DEADBAND_W: Final = 300
 
 UPDATE_INTERVAL_S: Final = 30
 

@@ -307,7 +307,7 @@ export class VictronSmartEssCard extends LitElement {
         <div class="status-sub muted">
           ${this.tr("label.controller")}: ${this.tr(`controller.${dec?.controller ?? "victron_ess"}`)} ·
           ${this._link(html`${this.tr("label.setpoint")}: ${fmtPower(dec?.setpoint_w ?? null, this.loc)}`, own.target_grid_setpoint, "inline")}
-          ${dec?.blocked?.length ? html` · ⚠ ${dec.blocked.map((b) => code(lang, b)).join(", ")}` : nothing}
+          ${dec?.blocked?.length ? html` · ${dec.hold ? "" : "⚠ "}${dec.blocked.map((b) => code(lang, b)).join(", ")}` : nothing}
         </div>
       </div>
 

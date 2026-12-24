@@ -4,6 +4,22 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.18
+### Summary
+EN: A full battery is kept during the cheapest hours, so it is no longer refilled later at a higher price.
+NL: Een volle accu blijft tijdens de goedkoopste uren vol, zodat hij later niet duurder hoeft bij te laden.
+### Highlights
+- 🔋 The house runs on cheap grid power when the battery is full in a planned charge quarter
+- 💶 No more emptying in the cheapest hours and charging again right after them
+- 📊 Charging that hardly saves anything is skipped more reliably
+### Changed
+- In a planned charge quarter with a full battery, the grid setpoint now follows the use of your house. The card shows "battery is kept: the house uses cheap grid power". This needs the battery power and grid power sensors; without them nothing changes.
+- The SoC forecast shows the battery staying full in those quarters.
+### Fixed
+- The gain of charging towards the day's target was estimated too high, so the battery sometimes charged while it saved less than your minimum.
+### Safety
+- Unknown or outdated measurements never steer the setpoint: the normal setpoint is used instead. The setpoint stays within your grid limits, and solar surplus still charges the battery.
+
 ## 2026.12.17
 
 ### Summary

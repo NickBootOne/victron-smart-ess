@@ -48,7 +48,13 @@ from .consumption import Expected
 from .eta import soc_eta
 from .full_charge import TAPER_QUARTERS
 from .models import Action, DaySummary, Plan, PlanSlot, PriceSlot
-from .power import battery_charge_w, charge_setpoint, clamp_setpoint, sell_setpoint
+from .power import (
+    HOLD_ABOVE_TARGET,
+    battery_charge_w,
+    charge_setpoint,
+    clamp_setpoint,
+    sell_setpoint,
+)
 from .settings import Horizon, InstallationLimits, Settings, Strategy
 from .solar import ChargeTarget, charge_target
 
@@ -242,6 +248,15 @@ def build_plan(inp: PlanInput) -> Plan:
         ]
         return fmean(future) if future else None
 
+    def fill_value(after: datetime, price: float) -> float | None:
+        """The same for the charge target, leaving out only quarters that are no dearer.
+
+        A rejected candidate is a quarter in which the house still buys. Leaving it out, as
+        above, would make later energy look more expensive than it is.
+        """
+        future = [s.buy for s in slots if s.start >= after and s.buy is not None and s.buy > price]
+        return fmean(future) if future else None
+
     # ------------------------------------------------------------ sell checks
     approved_sells: list[PlanSlot] = []
     for slot in slots:
@@ -343,7 +358,7 @@ def build_plan(inp: PlanInput) -> Plan:
             is_blocked=lambda s: (
                 blocked(s, Action.CHARGE) or inp.overrides.get(slot_key(s.start)) == "sell"
             ),
-            self_use_value=self_use_value,
+            energy_value=fill_value,
             charge_kwh=charge_kwh,
             settings=settings,
         )
@@ -515,7 +530,7 @@ def _fill_to_target(
     *,
     extra_quarters: int = 0,
     is_blocked: Callable[[PlanSlot], bool],
-    self_use_value: Callable[[datetime], float | None],
+    energy_value: Callable[[datetime, float], float | None],
     charge_kwh: Callable[[float], float],
     settings: Settings,
 ) -> bool:
@@ -549,10 +564,10 @@ def _fill_to_target(
             else:
                 extra_quarters -= 1
             continue
-        suv = self_use_value(slot.end)
-        if suv is None:
+        value = energy_value(slot.end, slot.buy)
+        if value is None:
             continue
-        gain = suv - slot.buy / eff - settings.battery_wear_cost
+        gain = value - slot.buy / eff - settings.battery_wear_cost
         if gain < settings.solar_fill_min_margin:
             continue
         slot.action = Action.CHARGE
@@ -765,9 +780,9 @@ def _step_with_load(
     """SoC after one quarter: the battery takes ``grid setpoint - net load`` (AC side).
 
     A charge quarter below its limit and a sell quarter above the sell minimum use their
-    planned setpoint. Every other quarter, and a charge or sell quarter whose limit is
-    reached (``decide()`` then falls back to normal ESS), runs normal ESS with the normal
-    grid setpoint: solar surplus fills up to 100 %, the house drains down to the floor.
+    planned setpoint. A charge quarter whose limit is reached holds the battery: the grid
+    supplies the house. Every other quarter runs normal ESS with the normal grid setpoint:
+    solar surplus fills up to 100 %, the house drains down to the floor.
     """
     one_way = settings.round_trip_efficiency**0.5
 
@@ -786,6 +801,12 @@ def _step_with_load(
         return move(slot.power_w - expected.net_w, house_floor(settings), limit)
     if slot.action is Action.SELL and level > settings.min_sell_soc:
         return move(slot.power_w - expected.net_w, settings.min_sell_soc, 100.0)
+    if (
+        slot.action is Action.CHARGE
+        and expected.net_w > normal_w
+        and (slot.charge_limit_soc is None or level <= limit + HOLD_ABOVE_TARGET)
+    ):
+        return level
     return move(normal_w - expected.net_w, house_floor(settings), 100.0)
 
 

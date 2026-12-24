@@ -43,6 +43,9 @@ It never changes the ESS mode, the DESS mode, BMS settings or other installation
   active control is blocked. A Repairs issue is created.
   If the override is empty after read-back errors, control is retried after 5 minutes.
 - **Deadband.** Changes smaller than `setpoint_deadband_w` (50 W) are not written.
+- **Keeping a full battery.** In a cheap quarter the setpoint follows the house, updated
+  every 30 s. It is refreshed like a charge target. With the permanent setpoint only changes
+  above 300 W are written, to protect the flash memory; the battery covers the difference.
 
 ## Simulation
 

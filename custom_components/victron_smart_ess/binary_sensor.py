@@ -7,7 +7,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import VictronSmartEssConfigEntry, VictronSmartEssCoordinator
-from .engine.models import Action
 from .entity import SmartEssEntity
 
 
@@ -49,10 +48,7 @@ class ControlActive(SmartEssEntity, BinarySensorEntity):
         data = self.coordinator.data
         if data is None:
             return None
-        return (
-            data.decision.action in (Action.CHARGE, Action.SELL)
-            and not self.coordinator.settings.simulation
-        )
+        return data.decision.active and not self.coordinator.settings.simulation
 
 
 class TomorrowPrices(SmartEssEntity, BinarySensorEntity):
