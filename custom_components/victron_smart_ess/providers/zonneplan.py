@@ -33,6 +33,7 @@ SOURCE = "zonneplan"
 TERMS_2027 = datetime(2026, 12, 31, 23, tzinfo=UTC)
 OLD_MARKUP = 0.02  # EUR/kWh that Zonneplan ONE before 2026.12.1 adds to the market price
 OLD_BONUS = 1.1
+VAT = 1.21
 
 
 def _scaled(value: Any) -> float | None:
@@ -41,13 +42,26 @@ def _scaled(value: Any) -> float | None:
 
 
 def _outdated_return(
-    item: Mapping[str, Any], start: datetime, market: float | None, value: float | None
+    item: Mapping[str, Any],
+    start: datetime,
+    market: float | None,
+    excl: float | None,
+    value: float | None,
 ) -> bool:
-    """True for a 2027 feed-in price that was calculated with the terms of 2026."""
-    if start < TERMS_2027 or market is None or value is None or "return_price_base" in item:
+    """True for a 2027 feed-in price that was calculated with the terms of 2026.
+
+    The old formula starts from ``price_tax_excluded``; ``epex_price`` covers items
+    without that field.
+    """
+    if start < TERMS_2027 or value is None or "return_price_base" in item:
         return False
-    old = market + OLD_MARKUP
-    return any(abs(value - old * factor) < 1e-6 for factor in (1.0, OLD_BONUS))
+    markets = [market, None if excl is None else (excl - OLD_MARKUP) / VAT]
+    return any(
+        abs(value - (m + OLD_MARKUP) * factor) < 1e-5
+        for m in markets
+        if m is not None
+        for factor in (1.0, OLD_BONUS)
+    )
 
 
 def parse(
@@ -81,7 +95,7 @@ def parse(
             end = start + timedelta(hours=1)
         market = to_float(item.get("epex_price"))
         return_price = to_float(item.get("return_price"))
-        if _outdated_return(item, start, market, return_price):
+        if _outdated_return(item, start, market, excl, return_price):
             return_price = None
             if "zonneplan_return_outdated" not in result.warnings:
                 result.warnings.append("zonneplan_return_outdated")

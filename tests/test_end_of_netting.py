@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -102,6 +104,21 @@ def test_old_zonneplan_one_prices_are_dropped_from_2027(factor):
     result = zonneplan.parse(None, {"forecast": [before, item(noon, 0.30, **old)]})
     assert [p.return_price for p in result.prices] == [pytest.approx(0.14 * factor), None]
     assert result.warnings == ["zonneplan_return_outdated"]
+
+
+def test_every_old_price_of_the_fixture_is_dropped_from_2027():
+    """The fixture's ``return_price`` follows from ``price_tax_excluded``."""
+    path = Path(__file__).parent / "fixtures" / "zonneplan_quarter_hourly.json"
+    forecast = json.loads(path.read_text(encoding="utf-8"))["attributes"]["forecast"]
+    assert all(
+        p.return_price is not None for p in zonneplan.parse(None, {"forecast": forecast}).prices
+    )
+    for entry in forecast:
+        for key in ("start_date", "end_date"):
+            entry[key] = (datetime.fromisoformat(entry[key]) + timedelta(days=30)).isoformat()
+    result = zonneplan.parse(None, {"forecast": forecast})
+    assert len(result.prices) == 192
+    assert all(p.return_price is None for p in result.prices)
 
 
 @pytest.mark.parametrize("value", [0.12, (0.12 + 0.02 / 1.21) * 1.1])  # night, daylight
