@@ -42,7 +42,7 @@ jobs:
       - name: Translations up to date
         run: |
           python scripts/build_translations.py
-          git diff --exit-code -- custom_components/victron_smart_ess/strings.json custom_components/victron_smart_ess/translations
+          git diff --exit-code -- custom_components/victron_smart_ess/strings.json custom_components/victron_smart_ess/translations frontend/src/role-names.ts
 
   frontend:
     name: Frontend lint, types, tests and build

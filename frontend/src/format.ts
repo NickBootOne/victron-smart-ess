@@ -1,6 +1,6 @@
 /** Pure formatting and aggregation helpers (unit tested). */
 
-import type { PlanSlot } from "./types";
+import type { DaySavings, PlanSlot } from "./types";
 
 /** Home Assistant profile settings that affect formatting (hass.locale). */
 export interface HaLocale {
@@ -225,29 +225,46 @@ export interface PeriodSavings {
   wear_eur: number;
   net_eur: number;
   complete: boolean;
+  /** Cost over the compared days, null when none; partial: some tracked days are missing. */
+  cost: { with_eur: number; without_eur: number; complete: boolean; partial: boolean } | null;
 }
 
 /** Battery savings per period; a period is complete only when every day is. */
 export function aggregateSavings(
-  days: Record<string, { trading_eur: number; self_use_eur: number; wear_eur: number; net_eur: number; complete: boolean } | null>,
+  days: Record<string, Omit<DaySavings, "discharged_kwh"> | null>,
   period: Period,
 ): Map<string, PeriodSavings> {
   const out = new Map<string, PeriodSavings>();
   const counts = new Map<string, number>();
+  const compared = new Map<string, number>();
   for (const [day, s] of Object.entries(days)) {
     if (!s) continue;
     const key = periodKey(day, period);
-    const b = out.get(key) ?? { key, trading_eur: 0, self_use_eur: 0, wear_eur: 0, net_eur: 0, complete: true };
+    const b = out.get(key) ?? { key, trading_eur: 0, self_use_eur: 0, wear_eur: 0, net_eur: 0, complete: true, cost: null };
     b.trading_eur += s.trading_eur;
     b.self_use_eur += s.self_use_eur;
     b.wear_eur += s.wear_eur;
     b.net_eur += s.net_eur;
     b.complete = b.complete && s.complete;
+    if (s.cost_with_eur != null && s.cost_without_eur != null) {
+      b.cost ??= { with_eur: 0, without_eur: 0, complete: true, partial: false };
+      b.cost.with_eur += s.cost_with_eur;
+      b.cost.without_eur += s.cost_without_eur;
+      b.cost.complete = b.cost.complete && !!s.cost_complete;
+      compared.set(key, (compared.get(key) ?? 0) + 1);
+    }
     out.set(key, b);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   // A period is complete only when every calendar day in it has savings data.
-  for (const [key, b] of out) b.complete = b.complete && (counts.get(key) ?? 0) >= daysInPeriod(key, period);
+  for (const [key, b] of out) {
+    const days = daysInPeriod(key, period);
+    b.complete = b.complete && (counts.get(key) ?? 0) >= days;
+    if (b.cost) {
+      b.cost.complete = b.cost.complete && (compared.get(key) ?? 0) >= days;
+      b.cost.partial = (compared.get(key) ?? 0) < (counts.get(key) ?? 0);
+    }
+  }
   return out;
 }
 

@@ -192,7 +192,7 @@ NL: Eén zin voor eindgebruikers.
 ## Quality checks (must pass before every pull request)
 
 ```powershell
-.venv\Scripts\python scripts/build_translations.py   # source of strings.json and translations/*.json; never edit those
+.venv\Scripts\python scripts/build_translations.py   # source of strings.json, translations/*.json and role-names.ts; never edit those
 .venv\Scripts\python -m ruff check .
 .venv\Scripts\python -m ruff format --check .
 .venv\Scripts\python -m mypy custom_components/victron_smart_ess/engine custom_components/victron_smart_ess/providers custom_components/victron_smart_ess/safety

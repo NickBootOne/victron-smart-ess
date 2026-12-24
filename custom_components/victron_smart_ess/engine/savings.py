@@ -16,6 +16,9 @@ of that moment.
 - Conversion losses are included because stored energy is counted on the DC side.
 - Wear (``battery_wear_cost`` per discharged kWh) is kept apart.
 - Discharging during a sell action counts as trading, any other discharge as own use.
+- The electricity cost with and without the battery is also kept, as plain cash flow: what
+  the grid cost in each interval, and what it would have cost. Their difference contains
+  energy that was charged but not used yet, so per day it can differ from the result above.
 - Energy that was already in the battery when tracking began has no known cost and is
   left out; a day counts as complete only when almost all of it was tracked.
 """
@@ -31,7 +34,18 @@ MAX_GAP_S = 300.0
 MISSING_SHARE = 0.02
 DAY_S = 86_400.0
 
-RESULT_FIELDS = ("trading_eur", "self_use_eur", "wear_eur", "discharged_kwh", "tracked_s")
+RESULT_FIELDS = (
+    "trading_eur",
+    "self_use_eur",
+    "wear_eur",
+    "discharged_kwh",
+    "tracked_s",
+    # Grid cost with the battery (as it was) and without it, over ``compared_s`` seconds.
+    # Days recorded before these existed have ``compared_s`` 0 and show as unknown.
+    "cost_with_eur",
+    "cost_without_eur",
+    "compared_s",
+)
 
 
 def grid_cost(grid_w: float, buy: float, sell: float, seconds: float) -> float:
@@ -110,10 +124,13 @@ class Ledger:
             sell = float(step.sell)  # type: ignore[arg-type]
             ac = battery_ac_w(dc, efficiency)
             # Money the battery saved (positive) or cost (negative) in this interval.
-            saved = grid_cost(grid - ac, buy, sell, step.seconds) - grid_cost(
-                grid, buy, sell, step.seconds
-            )
+            cost_with = grid_cost(grid, buy, sell, step.seconds)
+            cost_without = grid_cost(grid - ac, buy, sell, step.seconds)
+            saved = cost_without - cost_with
             day["tracked_s"] += step.seconds
+            day["cost_with_eur"] += cost_with
+            day["cost_without_eur"] += cost_without
+            day["compared_s"] += step.seconds
         if dc >= 0:
             if priced:
                 self.stored_kwh += dc_kwh
@@ -169,6 +186,7 @@ def day_summary(day: dict[str, float] | None, *, seconds: float = DAY_S) -> dict
     trading = day.get("trading_eur", 0.0)
     own = day.get("self_use_eur", 0.0)
     wear = day.get("wear_eur", 0.0)
+    compared = day.get("compared_s", 0.0)
     return {
         "trading_eur": round(trading, 4),
         "self_use_eur": round(own, 4),
@@ -176,6 +194,9 @@ def day_summary(day: dict[str, float] | None, *, seconds: float = DAY_S) -> dict
         "net_eur": round(trading + own - wear, 4),
         "discharged_kwh": round(day.get("discharged_kwh", 0.0), 3),
         "complete": day.get("tracked_s", 0.0) >= (1 - MISSING_SHARE) * seconds,
+        "cost_with_eur": round(day["cost_with_eur"], 4) if compared > 0 else None,
+        "cost_without_eur": round(day["cost_without_eur"], 4) if compared > 0 else None,
+        "cost_complete": compared >= (1 - MISSING_SHARE) * seconds,
     }
 
 

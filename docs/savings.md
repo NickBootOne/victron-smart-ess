@@ -33,7 +33,25 @@ and a profit the next.
 - *Battery wear* is the configured wear cost per discharged kWh, shown separately.
   *Saved after wear* = trading + own use − wear.
 
+### Electricity cost with and without the battery
+
+Below the savings, the card shows for the same period what the electricity cost, what it
+would have cost without the battery, and the difference. This uses the same two grid flows
+as above, added up as plain cash flow (import cost minus feed-in revenue).
+
+- Energy that was charged but not used yet already counts as cost. On a single day the
+  difference can therefore deviate from the saving. Over a longer period that evens out.
+- Battery wear is not included; it is not on the electricity bill.
+- It uses the grid **power** sensor, so it can differ slightly from the cost based on the
+  energy meters at the top of the tab.
+- Recorded from version 2026.12.21. A period that also has older days only compares the
+  days that have it, and says so.
+
 ## Limits
+
+- **Solar on the DC side (MPPT) is not supported yet.** The battery power then includes the
+  solar yield, and a conversion loss is counted for charging that does not exist there. The
+  MPPT power has to be measured separately first; see issue #34.
 
 - Calculated, not measured. Rounding, meter timing and the efficiency setting all affect
   the result.

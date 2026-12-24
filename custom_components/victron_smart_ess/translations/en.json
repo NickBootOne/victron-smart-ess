@@ -530,6 +530,21 @@
         "permanent": "Permanent setpoint (flash, rate limited)"
       }
     },
+    "review": {
+      "options": {
+        "role": "Role",
+        "entity": "Entity",
+        "value": "Value",
+        "status": "Status",
+        "ok": "ok",
+        "writable": "ok (writable)",
+        "missing": "required, missing",
+        "not_configured": "not used",
+        "not_found": "entity not found",
+        "unavailable": "unavailable now",
+        "wrong_unit": "unexpected unit, expected"
+      }
+    },
     "slot_action": {
       "options": {
         "auto": "Automatic",

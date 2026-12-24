@@ -235,3 +235,44 @@ def test_seed_only_once_after_a_start_or_reset():
     ledger.seed(2.0)
     assert ledger.unknown_kwh == pytest.approx(2.0)
     assert Ledger.from_dict(ledger.to_dict()) == ledger
+
+
+def test_cost_with_and_without_the_battery():
+    """4 kWh bought at 0.10 on top of 1 kWh for the house, 2 kWh used at 0.40 later."""
+    ledger, day = Ledger(), empty_result()
+    hour(ledger, day, grid=5000, battery=4000, buy=0.10, sell=0.05)
+    charged = day_summary(day)
+    assert charged["cost_with_eur"] == pytest.approx(0.50)
+    assert charged["cost_without_eur"] == pytest.approx(0.10)  # charging alone costs money
+    assert charged["net_eur"] == 0
+    hour(ledger, day, grid=0, battery=-2000, buy=0.40, sell=0.05)
+    out = day_summary(day, seconds=7200)
+    assert (out["cost_with_eur"], out["cost_without_eur"]) == (
+        pytest.approx(0.50),
+        pytest.approx(0.90),
+    )
+    assert out["cost_complete"] is True
+
+
+def test_cost_difference_equals_the_saving_when_all_charged_energy_is_used():
+    ledger, day = Ledger(), empty_result()
+    hour(ledger, day, grid=5000, battery=4000, buy=0.10, sell=0.05, efficiency=0.81)
+    hour(ledger, day, grid=-1000, battery=-4000, buy=0.40, sell=0.20, efficiency=0.81)
+    out = day_summary(day)
+    assert out["cost_without_eur"] - out["cost_with_eur"] == pytest.approx(out["net_eur"], abs=1e-3)
+
+
+def test_cost_of_solar_export_without_the_battery():
+    """2 kWh of solar goes into the battery instead of to the grid at 0.05."""
+    ledger, day = Ledger(), empty_result()
+    hour(ledger, day, grid=0, battery=2000, buy=0.30, sell=0.05)
+    out = day_summary(day)
+    assert out["cost_with_eur"] == 0 and out["cost_without_eur"] == pytest.approx(-0.10)
+
+
+def test_cost_is_unknown_for_days_recorded_before_it_existed():
+    old = {"trading_eur": 1.0, "self_use_eur": 1.0, "wear_eur": 0.0, "tracked_s": DAY_S}
+    out = day_summary({**empty_result(), **old})
+    assert out["complete"] is True and out["net_eur"] == 2.0
+    assert out["cost_with_eur"] is None and out["cost_without_eur"] is None
+    assert out["cost_complete"] is False
