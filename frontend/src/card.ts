@@ -893,6 +893,7 @@ export class VictronSmartEssCard extends LitElement {
           ${this._row(this.tr("diag.sell_basis"), this._basis(d.prices?.sell_basis))}
           ${(d.prices?.errors ?? []).length ? this._row("⚠", (d.prices!.errors as string[]).map((e) => code(lang, e)).join(", "), "bad") : nothing}
         </div>
+        ${[...new Set((d.prices?.warnings ?? []) as string[])].map((w) => html`<div class="note">${code(lang, w)}</div>`)}
       </section>
 
       <section>

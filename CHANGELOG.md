@@ -4,6 +4,23 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.19
+### Summary
+EN: Ready for the end of net metering on 1 January 2027: the battery never sells automatically at an estimated price.
+NL: Klaar voor het einde van salderen op 1 januari 2027: de accu verkoopt nooit automatisch op een geschatte prijs.
+### Highlights
+- 💶 No automatic selling in quarters without a real feed-in price
+- 🔎 The card tells you when feed-in prices are missing
+- 📅 Feed-in prices for 2027 that use the old Zonneplan terms are recognised and ignored
+### Changed
+- With the sell price model "Provider feed-in price", a missing feed-in price now stays missing. Before, it was replaced by a formula that could be too high. Savings are not counted while that price is missing.
+- Diagnostics also shows warnings about the price data.
+### Safety
+- A missing or outdated feed-in price can no longer start a sale.
+### Upgrade notes
+- Do you use Zonneplan ONE? Update it to 2026.12.1 or newer before 1 January 2027.
+- Does your price source have no feed-in prices, such as EPEX Spot? After net metering ends, automatic selling only works if you choose "Formula" or "Market price" as the sell price model under Settings > Prices, or select a separate feed-in price sensor.
+
 ## 2026.12.18
 ### Summary
 EN: A full battery is kept during the cheapest hours, so it is no longer refilled later at a higher price.

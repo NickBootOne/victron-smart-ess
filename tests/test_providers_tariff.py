@@ -239,13 +239,19 @@ def test_owner_strategy_netting_until_2026_then_excl_tax():
     assert sell_price(jan, tariff) == (0.15, "consumer_excl_tax")
 
 
-def test_provider_return_and_formula_fallback():
+def test_provider_return_is_never_replaced_by_an_estimate():
     tariff = TariffSettings(netting_enabled=False, sell_model=SellModel.PROVIDER_RETURN)
     raw = _raw(datetime(2027, 2, 1, tzinfo=UTC))
     assert sell_price(raw, tariff)[0] == 0.11
     no_return = RawPrice(raw.start, raw.end, consumer_price=0.3, market_price=0.10)
-    value, basis = sell_price(no_return, tariff)
-    assert basis == "formula_fallback" and value == pytest.approx(0.121)
+    assert sell_price(no_return, tariff) == (None, "missing_return")
+    zero = RawPrice(raw.start, raw.end, consumer_price=0.3, return_price=0.0)
+    assert sell_price(zero, tariff) == (0.0, "provider_return")
+    # Choosing the formula or the market price yourself keeps working.
+    tariff.sell_model = SellModel.FORMULA
+    assert sell_price(no_return, tariff)[0] == pytest.approx(0.121)
+    tariff.sell_model = SellModel.MARKET
+    assert sell_price(no_return, tariff)[0] == 0.10
 
 
 def test_formula_buy_and_sell_with_bonus_and_fee():

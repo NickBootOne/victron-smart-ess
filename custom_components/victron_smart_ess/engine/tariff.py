@@ -53,11 +53,11 @@ def sell_price(
     elif model is SellModel.CONSUMER_EXCL_TAX:
         value = raw.consumer_price_excl_tax
     elif model is SellModel.PROVIDER_RETURN:
-        if raw.return_price is not None:
-            value = raw.return_price
-        elif raw.market_price is not None:
-            value = _sell_formula(raw.market_price, tariff)
-            basis = "formula_fallback"
+        # Never replaced by an estimate: that could start a sale at a price nobody pays.
+        # Users without a provider price can choose the formula or market model themselves.
+        if raw.return_price is None:
+            return None, "missing_return"
+        value = raw.return_price
     elif model is SellModel.MARKET:
         value = raw.market_price
     elif model is SellModel.FORMULA and raw.market_price is not None:

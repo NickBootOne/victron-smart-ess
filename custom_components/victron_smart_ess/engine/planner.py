@@ -182,6 +182,9 @@ def build_plan(inp: PlanInput) -> Plan:
     if bms_w is not None and bms_w < battery_charge_w(None, settings, limits):
         notes.append("bms_charge_limit")
 
+    if any(not s.past and s.buy is not None and s.sell is None for s in slots):
+        notes.append("sell_price_unavailable")
+
     def blocked(slot: PlanSlot, action: Action) -> bool:
         override = inp.overrides.get(slot_key(slot.start))
         if override in ("idle", "block"):
