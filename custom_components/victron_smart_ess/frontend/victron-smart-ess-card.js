@@ -333,8 +333,8 @@ var le=globalThis,ce=le.ShadowRoot&&(le.ShadyCSS===void 0||le.ShadyCSS.nativeSha
           ${this._row(this.tr("diag.buy_basis"),this._basis(e.prices?.buy_basis))}
           ${this._row(this.tr("diag.sell_basis"),this._basis(e.prices?.sell_basis))}
           ${(e.prices?.errors??[]).length?this._row("\u26A0",e.prices.errors.map(p=>x(r,p)).join(", "),"bad"):g}
-          ${[...new Set(e.prices?.warnings??[])].map(p=>l`<div class="note">${x(r,p)}</div>`)}
         </div>
+        ${[...new Set(e.prices?.warnings??[])].map(p=>l`<div class="note">${x(r,p)}</div>`)}
       </section>
 
       <section>
