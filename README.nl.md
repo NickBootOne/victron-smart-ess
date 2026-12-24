@@ -10,7 +10,7 @@
 
 *Slim energiebeheer voor Home Assistant.* Laad en ontlaad een **Victron ESS**-accu op basis van
 dynamische energieprijzen, volledig via de Home Assistant-interface: geen YAML, template-sensoren,
-scripts of extra kaarten. Actuele versie: **2026.12.19**.
+scripts of extra kaarten. Actuele versie: **2026.12.20**.
 
 > [!IMPORTANT]
 > Elke nieuwe installatie start in **simulatiemodus**. De planning en beslissingen worden berekend
@@ -91,6 +91,7 @@ omvormer, accu en netaansluiting geschikt zijn voor de vermogens die je instelt.
 - ESS-modus op de GX en **Dynamic ESS uitgeschakeld**.
 - Een prijsintegratie: **Zonneplan ONE** (HACS), **EPEX Spot** of een sensor met een prijsprognose.
   De Zonneplan-integratie in Home Assistant zelf heeft geen prognose en werkt daarom niet.
+  Nog geen Zonneplan ONE? De installatiewizard helpt je die te installeren.
 
 ## Installatie
 

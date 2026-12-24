@@ -4,6 +4,19 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.20
+### Summary
+EN: The setup wizard now helps you get Zonneplan ONE when you choose Zonneplan.
+NL: De installatiewizard helpt je nu aan Zonneplan ONE als je voor Zonneplan kiest.
+### Highlights
+- 🧭 The wizard shows what is still missing for Zonneplan, with links that open HACS or the Zonneplan sign-in directly
+- ✅ The right price sensor is filled in once Zonneplan ONE has prices
+### Changed
+- The wizard first asks for your price source and then for the price sensor.
+- When a sensor has no price forecast, the message tells you which Zonneplan sensor to choose.
+### Fixed
+- The wizard no longer suggests a gas price or monthly cost sensor of Zonneplan ONE as the electricity price.
+
 ## 2026.12.19
 ### Summary
 EN: Ready for the end of net metering on 1 January 2027: the battery never sells automatically at an estimated price.

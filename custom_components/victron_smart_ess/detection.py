@@ -7,9 +7,12 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_custom_components
 
 from .providers import PROVIDER_EPEX, PROVIDER_GENERIC, PROVIDER_ZONNEPLAN
 from .victron.catalog import ROLES, Candidate, match_score
+
+ZONNEPLAN_ONE = "zonneplan_one"
 
 
 def _candidates(hass: HomeAssistant, config_entry_id: str | None = None) -> list[Candidate]:
@@ -66,24 +69,44 @@ def detect_victron(hass: HomeAssistant, device_id: str | None = None) -> dict[st
     return suggestions
 
 
-def detect_price_entity(hass: HomeAssistant) -> tuple[str | None, str | None]:
-    """Return (provider, entity_id) for the most likely price entity."""
+def detect_price_entity(
+    hass: HomeAssistant, wanted: str | None = None
+) -> tuple[str | None, str | None]:
+    """Return (provider, entity_id) for the most likely price entity.
+
+    ``wanted`` limits the search to one provider.
+    """
     registry = er.async_get(hass)
     best: tuple[int, str, str] | None = None
     for entry in registry.entities.values():
-        if entry.domain != "sensor":
+        if entry.domain != "sensor" or entry.disabled_by is not None:
             continue
         state = hass.states.get(entry.entity_id)
         attrs = state.attributes if state else {}
         score, provider = 0, PROVIDER_GENERIC
-        if entry.platform == "zonneplan_one" and "forecast" in attrs:
+        # Zonneplan ONE also has forecasts of gas prices and monthly costs.
+        per_kwh = str(attrs.get("unit_of_measurement", "")).endswith("/kWh")
+        if entry.platform == ZONNEPLAN_ONE and attrs.get("forecast") and per_kwh:
             provider = PROVIDER_ZONNEPLAN
             score = 100 + (50 if "quarter" in entry.entity_id else 0)
         elif entry.platform == "epex_spot" and "data" in attrs:
             provider = PROVIDER_EPEX
             score = 80 + (20 if "market_price" in entry.entity_id else 0)
+        if wanted is not None and provider != wanted:
+            continue
         if score and (best is None or score > best[0]):
             best = (score, provider, entry.entity_id)
     if best is None:
         return None, None
     return best[1], best[2]
+
+
+async def zonneplan_help_step(hass: HomeAssistant) -> str | None:
+    """Wizard step that helps with what is still missing for Zonneplan, None when ready."""
+    if detect_price_entity(hass, PROVIDER_ZONNEPLAN)[1]:
+        return None
+    if hass.config_entries.async_entries(ZONNEPLAN_ONE, include_ignore=False):
+        return "zonneplan_waiting"
+    if ZONNEPLAN_ONE in await async_get_custom_components(hass):
+        return "zonneplan_setup"
+    return "zonneplan_install"

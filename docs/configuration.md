@@ -11,8 +11,11 @@ for example one for each GX device.
      - **Zonneplan** – the quarter-hour tariff sensor of the Zonneplan ONE integration;
      - **EPEX Spot**;
      - **Generic sensor**.
-   - The wizard suggests the matching entity when it finds one, and checks that it
-     contains usable prices.
+   - With **Zonneplan**, the wizard checks whether Zonneplan ONE is installed, set up and
+     has prices. If not, it shows what to do, with links that open HACS or the Zonneplan
+     sign-in directly. Zonneplan ONE is made by another developer, so it is never installed
+     without you. You can also choose a sensor yourself.
+   - The matching price sensor is filled in when it is found, and checked for usable prices.
    - An optional separate sell-price sensor can be selected.
 2. **Provider options** (EPEX Spot and generic only)
    - Whether the prices are market prices or consumer prices.

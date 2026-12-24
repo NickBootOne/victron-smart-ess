@@ -126,7 +126,11 @@ def add_integration(token: str) -> None:
         print("Victron Smart ESS is already set up.")
         return
     step = call("POST", "/api/config/config_entries/flow", {"handler": DOMAIN}, token)
-    while step.get("type") == "form":
+    while step.get("type") in ("form", "menu"):
+        if step["type"] == "menu":  # help to get Zonneplan ONE: use the simulated sensor
+            choice = {"next_step_id": "price_entity"}
+            step = call("POST", f"/api/config/config_entries/flow/{step['flow_id']}", choice, token)
+            continue
         fields = {f["name"] for f in step.get("data_schema", [])}
         data = {k: v for k, v in STEP_DATA.items() if k in fields}
         step = call("POST", f"/api/config/config_entries/flow/{step['flow_id']}", data, token)

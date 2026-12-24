@@ -1,6 +1,7 @@
 """Config flow and options flow.
 
-Steps: price provider -> (provider options) -> Victron control entities -> measurements ->
+Steps: price provider -> (help to get Zonneplan ONE) -> price entity -> (provider options)
+-> Victron control entities -> measurements ->
 installation limits -> review. The review step shows every selected entity with its
 current value, availability and validation result before anything is saved.
 """
@@ -31,9 +32,18 @@ from .const import (
     DOMAIN,
     NAME,
 )
-from .detection import detect_price_entity, detect_victron
+from .detection import detect_price_entity, detect_victron, zonneplan_help_step
 from .providers import PROVIDER_EPEX, PROVIDER_GENERIC, PROVIDER_ZONNEPLAN, parse_prices
 from .victron.catalog import ROLE_BY_KEY, validate_unit, writable_conflicts
+
+# My Home Assistant links open in a new tab, so the wizard stays open.
+MY = "https://my.home-assistant.io/redirect"
+ZONNEPLAN_LINKS = {
+    "hacs_url": f"{MY}/hacs_repository/?owner=fsaris"
+    "&repository=home-assistant-zonneplan-one&category=integration",
+    "setup_url": f"{MY}/config_flow_start/?domain=zonneplan_one",
+    "integration_url": f"{MY}/integration/?domain=zonneplan_one",
+}
 
 CONTROL_ROLES = (
     "battery_soc",
@@ -165,25 +175,30 @@ class _FlowLogic:
     hass: HomeAssistant
     data: dict[str, Any]
 
-    def _price_schema(self, include_name: bool) -> vol.Schema:
-        provider, entity_id = detect_price_entity(self.hass)
-        defaults = {
-            CONF_PROVIDER: self.data.get(CONF_PROVIDER, provider or PROVIDER_ZONNEPLAN),
-            CONF_PRICE_ENTITY: self.data.get(CONF_PRICE_ENTITY, entity_id),
-        }
-        fields: dict[Any, Any] = {}
-        if include_name:
-            fields[vol.Required("name", default=NAME)] = str
-        fields[vol.Required(CONF_PROVIDER, default=defaults[CONF_PROVIDER])] = sel.SelectSelector(
-            sel.SelectSelectorConfig(
-                options=[PROVIDER_ZONNEPLAN, PROVIDER_EPEX, PROVIDER_GENERIC],
-                translation_key="provider",
-                mode=sel.SelectSelectorMode.LIST,
+    # Menu of the Zonneplan help steps; the last option goes back to the provider choice.
+    _help_menu: tuple[str, ...]
+
+    def _provider_fields(self) -> dict[Any, Any]:
+        default = self.data.get(CONF_PROVIDER) or detect_price_entity(self.hass)[0]
+        return {
+            vol.Required(CONF_PROVIDER, default=default or PROVIDER_ZONNEPLAN): sel.SelectSelector(
+                sel.SelectSelectorConfig(
+                    options=[PROVIDER_ZONNEPLAN, PROVIDER_EPEX, PROVIDER_GENERIC],
+                    translation_key="provider",
+                    mode=sel.SelectSelectorMode.LIST,
+                )
             )
+        }
+
+    def _price_entity_fields(self) -> dict[Any, Any]:
+        default = (
+            self.data.get(CONF_PRICE_ENTITY)
+            or detect_price_entity(self.hass, self.data.get(CONF_PROVIDER))[1]
         )
+        fields: dict[Any, Any] = {}
         price_key = (
-            vol.Required(CONF_PRICE_ENTITY, default=defaults[CONF_PRICE_ENTITY])
-            if defaults[CONF_PRICE_ENTITY]
+            vol.Required(CONF_PRICE_ENTITY, default=default)
+            if default
             else vol.Required(CONF_PRICE_ENTITY)
         )
         fields[price_key] = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
@@ -193,7 +208,33 @@ class _FlowLogic:
                 description={"suggested_value": self.data.get(CONF_SELL_PRICE_ENTITY)},
             )
         ] = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
-        return vol.Schema(fields)
+        return fields
+
+    def _show_zonneplan_help(self, step_id: str) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id=step_id,
+            menu_options=list(self._help_menu),
+            description_placeholders=ZONNEPLAN_LINKS,
+        )
+
+    # A menu step is also called as a step when the frontend asks for it again.
+    async def async_step_zonneplan_install(self, _: Any = None) -> ConfigFlowResult:
+        return await self.async_step_zonneplan_check()
+
+    async def async_step_zonneplan_setup(self, _: Any = None) -> ConfigFlowResult:
+        return await self.async_step_zonneplan_check()
+
+    async def async_step_zonneplan_waiting(self, _: Any = None) -> ConfigFlowResult:
+        return await self.async_step_zonneplan_check()
+
+    async def async_step_zonneplan_check(self, _: Any = None) -> ConfigFlowResult:
+        """Show what is still missing for Zonneplan, or continue when everything is there."""
+        if step_id := await zonneplan_help_step(self.hass):
+            return self._show_zonneplan_help(step_id)
+        return await self._zonneplan_ready()
+
+    async def _zonneplan_ready(self) -> ConfigFlowResult:
+        raise NotImplementedError
 
     def _validate_price(self, user_input: dict[str, Any]) -> dict[str, str]:
         state = self.hass.states.get(user_input[CONF_PRICE_ENTITY])
@@ -303,6 +344,7 @@ class _FlowLogic:
 class VictronSmartEssConfigFlow(_FlowLogic, ConfigFlow, domain=DOMAIN):
     VERSION = CONFIG_VERSION
     MINOR_VERSION = CONFIG_MINOR_VERSION
+    _help_menu = ("zonneplan_check", "price_entity", "user")
 
     def __init__(self) -> None:
         self.data: dict[str, Any] = {CONF_ENTITIES: {}, CONF_PROVIDER_OPTIONS: {}}
@@ -315,17 +357,37 @@ class VictronSmartEssConfigFlow(_FlowLogic, ConfigFlow, domain=DOMAIN):
         return VictronSmartEssOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            self._title = user_input.get("name") or NAME
+            self.data[CONF_PROVIDER] = user_input[CONF_PROVIDER]
+            if self.data[CONF_PROVIDER] == PROVIDER_ZONNEPLAN:
+                return await self.async_step_zonneplan_check()
+            return await self.async_step_price_entity()
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {vol.Required("name", default=self._title): str, **self._provider_fields()}
+            ),
+        )
+
+    async def _zonneplan_ready(self) -> ConfigFlowResult:
+        return await self.async_step_price_entity()
+
+    async def async_step_price_entity(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = self._validate_price(user_input)
+            errors = self._validate_price({**user_input, CONF_PROVIDER: self.data[CONF_PROVIDER]})
             if not errors:
-                self._title = user_input.pop("name", NAME) or NAME
                 self.data.update(user_input)
                 if self.data[CONF_PROVIDER] == PROVIDER_ZONNEPLAN:
                     return await self.async_step_victron()
                 return await self.async_step_provider_options()
         return self.async_show_form(
-            step_id="user", data_schema=self._price_schema(True), errors=errors
+            step_id="price_entity",
+            data_schema=vol.Schema(self._price_entity_fields()),
+            errors=errors,
         )
 
     async def async_step_provider_options(
@@ -393,6 +455,8 @@ class VictronSmartEssConfigFlow(_FlowLogic, ConfigFlow, domain=DOMAIN):
 class VictronSmartEssOptionsFlow(_FlowLogic, OptionsFlow):
     """Change entities, provider and limits later. Saved as options (entry reloads)."""
 
+    _help_menu = ("zonneplan_check", "init")
+
     def __init__(self) -> None:
         self.data: dict[str, Any] = {}
         self._suggestions: dict[str, Any] = {}
@@ -415,9 +479,21 @@ class VictronSmartEssOptionsFlow(_FlowLogic, OptionsFlow):
                 if self.data[CONF_PROVIDER] == PROVIDER_ZONNEPLAN:
                     return await self.async_step_victron()
                 return await self.async_step_provider_options()
+            if user_input[CONF_PROVIDER] == PROVIDER_ZONNEPLAN and (
+                step_id := await zonneplan_help_step(self.hass)
+            ):
+                return self._show_zonneplan_help(step_id)
         return self.async_show_form(
-            step_id="init", data_schema=self._price_schema(False), errors=errors
+            step_id="init",
+            data_schema=vol.Schema({**self._provider_fields(), **self._price_entity_fields()}),
+            errors=errors,
         )
+
+    async def _zonneplan_ready(self) -> ConfigFlowResult:
+        """Zonneplan ONE was added while the help was open: fill in its sensor."""
+        self.data[CONF_PROVIDER] = PROVIDER_ZONNEPLAN
+        self.data[CONF_PRICE_ENTITY] = detect_price_entity(self.hass, PROVIDER_ZONNEPLAN)[1]
+        return await self.async_step_init()
 
     async def async_step_provider_options(
         self, user_input: dict[str, Any] | None = None

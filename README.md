@@ -11,7 +11,7 @@
 
 *Intelligent energy management for Home Assistant.* Charge and discharge a **Victron ESS** battery
 based on dynamic energy prices, entirely from the Home Assistant UI: no YAML, template sensors,
-scripts or extra cards. Current version: **2026.12.19**.
+scripts or extra cards. Current version: **2026.12.20**.
 
 > [!IMPORTANT]
 > Every new installation starts in **simulation mode**. The plan and decisions are calculated and
@@ -96,7 +96,8 @@ See [docs/safety.md](docs/safety.md).
 - ESS mode on the GX and **Dynamic ESS switched off**.
 - A price integration: **Zonneplan ONE** (HACS), **EPEX Spot**, or any sensor with a price forecast
   attribute. The Zonneplan integration in Home Assistant core has no forecast and cannot be used;
-  see [docs/zonneplan-pricing.md](docs/zonneplan-pricing.md).
+  see [docs/zonneplan-pricing.md](docs/zonneplan-pricing.md). No Zonneplan ONE yet? The setup wizard
+  helps you install it.
 
 ## Installation
 
