@@ -18,10 +18,12 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from custom_components.victron_smart_ess.const import DOMAIN
 from custom_components.victron_smart_ess.diagnostics import async_get_config_entry_diagnostics
 from custom_components.victron_smart_ess.engine.models import Action
+from custom_components.victron_smart_ess.engine.planner import slot_key
 from custom_components.victron_smart_ess.websocket_api import ws_review
 
-from .conftest import DESS, PERMANENT, RAM, SOC, entry_data, set_states
+from .conftest import DESS, GRID, PERMANENT, RAM, SOC, entry_data, set_states
 
+BATTERY_POWER = "sensor.garage_gx_device_dc_battery_power"
 NOW = "2026-12-09T02:05:00+01:00"
 
 
@@ -668,3 +670,62 @@ async def test_history_from_before_savings_is_kept_without_savings(
     history = entry.runtime_data.snapshot_dict()["history"]
     assert history["days"]["2026-12-01"]["grid_import_kwh"] == 5.0
     assert "2026-12-01" not in history["savings"]  # not invented for old days
+
+
+async def _planned_full(hass: HomeAssistant, freezer, method: str = "temporary"):
+    """A full battery in a manually planned charge quarter; the house uses 1200 W."""
+    freezer.move_to(NOW)
+    set_states(hass, soc="96")
+    power = {"unit_of_measurement": "W", "device_class": "power"}
+    hass.states.async_set(GRID, "-50", power)
+    hass.states.async_set(BATTERY_POWER, "-1250", power)
+    data = entry_data(method=method)
+    data["entities"]["battery_power"] = BATTERY_POWER
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    key = next(slot_key(s.start) for s in c.data.plan.slots if s.start <= c.data.now < s.end)
+    c.settings_manager.set_override(key, "charge")
+    return entry, c
+
+
+async def test_full_battery_is_held_and_released(hass: HomeAssistant, freezer, writes) -> None:
+    entry, c = await _planned_full(hass, freezer)
+    await c.async_refresh()
+    assert c.data.decision.hold and writes == []  # simulation: only shown
+    c.settings_manager.update({"simulation": False})
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert writes[-1].data == {"entity_id": RAM, "value": 1200}
+    assert c.actuator.state.active  # refreshed, so the GX does not clear it
+    # an old measurement must not steer the setpoint
+    freezer.tick(400)
+    hass.states.async_set(SOC, "96.1", {"unit_of_measurement": "%", "device_class": "battery"})
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert not c.data.decision.hold and writes[-1].data["value"] == -30
+    count = len(writes)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert all(w.data["value"] == -30 for w in writes[count:])
+
+
+async def test_permanent_setpoint_is_not_rewritten_for_small_changes(
+    hass: HomeAssistant, freezer, writes
+) -> None:
+    _, c = await _planned_full(hass, freezer, "permanent")
+    c.settings_manager.update({"simulation": False})
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert writes[-1].data == {"entity_id": PERMANENT, "value": 1200}
+    count = len(writes)
+    c.actuator.state.last_write -= 120
+    hass.states.async_set(PERMANENT, "1200", {"unit_of_measurement": "W"})
+    hass.states.async_set(GRID, "150", {"unit_of_measurement": "W", "device_class": "power"})
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert c.data.decision.setpoint_w == 1400 and len(writes) == count
+    await c._on_refresh_tick(c.data.now)  # the refresh timer must not bypass this
+    assert len(writes) == count

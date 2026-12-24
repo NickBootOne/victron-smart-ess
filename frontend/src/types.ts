@@ -105,6 +105,7 @@ export interface Snapshot {
     setpoint_w: number | null;
     reason: string;
     controller: string;
+    hold?: boolean; // idle, but the battery is kept while the house uses the grid
     blocked: string[];
     planned_action: Action;
   };

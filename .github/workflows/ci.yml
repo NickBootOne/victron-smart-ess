@@ -23,7 +23,12 @@ jobs:
           python-version: "3.14"
           cache: pip
       - name: Install dependencies
-        run: python -m pip install pytest-homeassistant-custom-component ruff mypy
+        run: |
+          python -m pip install pytest-homeassistant-custom-component ruff mypy
+          # Without Home Assistant's own constraints pip takes the newest Bluetooth
+          # library, which the test plugin of this Home Assistant version cannot use.
+          constraints="$(python -c 'import importlib.util as u; print(u.find_spec("homeassistant").submodule_search_locations[0])')/package_constraints.txt"
+          python -m pip install -c "$constraints" habluetooth
       - name: Ruff lint
         run: ruff check .
       - name: Ruff format
