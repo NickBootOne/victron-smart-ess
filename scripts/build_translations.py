@@ -250,8 +250,8 @@ OPTIONS = {
     },
     "provider": {
         "zonneplan": (
-            "Zonneplan (native, Zonneplan ONE integration)",
-            "Zonneplan (native, Zonneplan ONE-integratie)",
+            "Zonneplan (Zonneplan ONE integration)",
+            "Zonneplan (Zonneplan ONE-integratie)",
         ),
         "epex_spot": ("EPEX Spot (EPEX Spot integration)", "EPEX Spot (EPEX Spot-integratie)"),
         "generic": ("Generic price sensor", "Generieke prijssensor"),
@@ -326,10 +326,40 @@ ISSUES = {
 
 FLOW = {
     "user": (
+        "Energy price source",
+        "Bron van de energieprijzen",
+        "Choose where your energy prices come from. With Zonneplan, the wizard helps you get the **Zonneplan ONE** integration if you do not have it yet.",
+        "Kies waar je energieprijzen vandaan komen. Bij Zonneplan helpt de wizard je aan de integratie **Zonneplan ONE** als je die nog niet hebt.",
+    ),
+    "init": (
         "Energy price provider",
         "Energieprijsprovider",
-        "Choose where prices come from. Zonneplan is read natively from the Zonneplan ONE integration's quarter-hour tariff sensor (`forecast` attribute) – no extra integrations or template sensors needed.",
-        "Kies waar de prijzen vandaan komen. Zonneplan wordt rechtstreeks gelezen uit de kwartiertariefsensor van de Zonneplan ONE-integratie (`forecast`-attribuut) – geen extra integraties of template-sensoren nodig.",
+        "Choose where prices come from. Zonneplan needs the quarter-hour tariff sensor of the **Zonneplan ONE** integration.",
+        "Kies waar de prijzen vandaan komen. Voor Zonneplan is de kwartiertariefsensor van de integratie **Zonneplan ONE** nodig.",
+    ),
+    "zonneplan_install": (
+        "Zonneplan ONE is needed",
+        "Zonneplan ONE is nodig",
+        "Zonneplan prices come from **Zonneplan ONE**, a free integration by another developer. It is not installed yet.\n\n1. [Open Zonneplan ONE in HACS]({hacs_url}) and choose **Download**.\n2. Restart Home Assistant.\n3. [Add Zonneplan ONE]({setup_url}) and sign in to Zonneplan.\n4. Open Victron Smart ESS again; the price sensor is then filled in for you.\n\nThe Zonneplan integration that comes with Home Assistant is not enough: its sensors have no price forecast and no feed-in price.\n\nDoes this page come back after **Check again**? Then it is not ready yet.",
+        "De prijzen van Zonneplan komen uit **Zonneplan ONE**, een gratis integratie van een andere ontwikkelaar. Die is nog niet geïnstalleerd.\n\n1. [Open Zonneplan ONE in HACS]({hacs_url}) en kies **Downloaden**.\n2. Herstart Home Assistant.\n3. [Voeg Zonneplan ONE toe]({setup_url}) en log in bij Zonneplan.\n4. Open Victron Smart ESS opnieuw; de prijssensor is dan al ingevuld.\n\nDe Zonneplan-integratie die bij Home Assistant hoort is niet genoeg: de sensoren daarvan hebben geen prijsprognose en geen terugleverprijs.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+    ),
+    "zonneplan_setup": (
+        "Set up Zonneplan ONE",
+        "Stel Zonneplan ONE in",
+        "Zonneplan ONE is installed but not set up yet.\n\n1. [Add Zonneplan ONE]({setup_url}) and sign in to Zonneplan. This opens in a new tab.\n2. Come back here and choose **Check again**.\n\nDoes this page come back after **Check again**? Then it is not ready yet.",
+        "Zonneplan ONE is geïnstalleerd, maar nog niet ingesteld.\n\n1. [Voeg Zonneplan ONE toe]({setup_url}) en log in bij Zonneplan. Dit opent in een nieuw tabblad.\n2. Kom hier terug en kies **Opnieuw controleren**.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+    ),
+    "zonneplan_waiting": (
+        "Zonneplan ONE has no prices yet",
+        "Zonneplan ONE heeft nog geen prijzen",
+        "Zonneplan ONE is set up, but no electricity price sensor with a forecast was found.\n\n- Just added? Wait a minute and choose **Check again**.\n- Otherwise [open Zonneplan ONE]({integration_url}) and check that it has no error and that the sensor for the current quarter-hour electricity tariff is enabled.\n\nDoes this page come back after **Check again**? Then it is not ready yet.",
+        "Zonneplan ONE is ingesteld, maar er is geen stroomprijssensor met een prognose gevonden.\n\n- Net toegevoegd? Wacht een minuut en kies **Opnieuw controleren**.\n- [Open anders Zonneplan ONE]({integration_url}) en controleer of er geen fout staat en of de sensor voor het huidige kwartiertarief is ingeschakeld.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+    ),
+    "price_entity": (
+        "Price sensor",
+        "Prijssensor",
+        "The matching sensor is filled in when it was found. Please check it.",
+        "De juiste sensor is ingevuld als die is gevonden. Controleer hem even.",
     ),
     "provider_options": (
         "Price source details",
@@ -363,6 +393,14 @@ FLOW = {
     ),
 }
 
+# Choices on the Zonneplan help pages.
+MENU_TEXT = {
+    "zonneplan_check": ("Check again", "Opnieuw controleren"),
+    "price_entity": ("Choose a sensor myself", "Zelf een sensor kiezen"),
+    "user": ("Choose another price source", "Andere prijsbron kiezen"),
+    "init": ("Back to the price source", "Terug naar de prijsbron"),
+}
+
 FIELD_TEXT = {
     "name": (
         "Name",
@@ -379,8 +417,8 @@ FIELD_TEXT = {
     "price_entity": (
         "Price entity",
         "Prijsentiteit",
-        "REQUIRED · `sensor`. Zonneplan: `sensor.zonneplan_current_quarter_hourly_electricity_tariff`. EPEX Spot: the Market Price sensor. Must contain a forecast for future quarters.",
-        "VERPLICHT · `sensor`. Zonneplan: `sensor.zonneplan_current_quarter_hourly_electricity_tariff`. EPEX Spot: de Market Price-sensor. Moet een prognose voor komende kwartieren bevatten.",
+        "REQUIRED · `sensor`. Zonneplan: the sensor for the current quarter-hour electricity tariff. EPEX Spot: the Market Price sensor. Must contain a forecast for future quarters.",
+        "VERPLICHT · `sensor`. Zonneplan: de sensor met het huidige kwartiertarief voor stroom. EPEX Spot: de Market Price-sensor. Moet een prognose voor komende kwartieren bevatten.",
     ),
     "sell_price_entity": (
         "Separate sell price entity",
@@ -477,8 +515,8 @@ FIELD_TEXT = {
 ERRORS = {
     "entity_not_found": ("Entity not found.", "Entiteit niet gevonden."),
     "no_price_data": (
-        "No usable price forecast found in this entity for the selected provider.",
-        "Geen bruikbare prijsprognose gevonden in deze entiteit voor de gekozen provider.",
+        "No usable price forecast in this sensor. For Zonneplan, choose the quarter-hour tariff sensor of Zonneplan ONE.",
+        "Geen bruikbare prijsprognose in deze sensor. Kies voor Zonneplan de kwartiertariefsensor van Zonneplan ONE.",
     ),
     "wrong_domain": ("Wrong entity type for this field.", "Verkeerd type entiteit voor dit veld."),
     "wrong_unit": ("Unexpected unit for this field.", "Onverwachte eenheid voor dit veld."),
@@ -601,6 +639,13 @@ def build(lang: int) -> dict:
                 out["data_description"][f] = t[desc_i]
         return out
 
+    def zonneplan_help(choices: list[str]) -> dict:
+        menu = {k: MENU_TEXT[k][lang] for k in choices}
+        return {
+            k: {**step(k, []), "menu_options": menu}
+            for k in ("zonneplan_install", "zonneplan_setup", "zonneplan_waiting")
+        }
+
     errors = {k: v[lang] for k, v in ERRORS.items()}
     steps = {
         "provider_options": step("provider_options", PROVIDER_FIELDS),
@@ -611,14 +656,20 @@ def build(lang: int) -> dict:
     }
     config = {
         "step": {
-            "user": step("user", ["name", "provider", "price_entity", "sell_price_entity"]),
+            "user": step("user", ["name", "provider"]),
+            **zonneplan_help(["zonneplan_check", "price_entity", "user"]),
+            "price_entity": step("price_entity", ["price_entity", "sell_price_entity"]),
             **steps,
         },
         "error": errors,
         "abort": {"already_configured": ["Already configured.", "Al geconfigureerd."][lang]},
     }
     options = {
-        "step": {"init": step("user", ["provider", "price_entity", "sell_price_entity"]), **steps},
+        "step": {
+            "init": step("init", ["provider", "price_entity", "sell_price_entity"]),
+            **zonneplan_help(["zonneplan_check", "init"]),
+            **steps,
+        },
         "error": errors,
     }
     entity: dict = {}

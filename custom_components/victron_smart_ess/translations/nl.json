@@ -2,18 +2,53 @@
   "config": {
     "step": {
       "user": {
-        "title": "Energieprijsprovider",
-        "description": "Kies waar de prijzen vandaan komen. Zonneplan wordt rechtstreeks gelezen uit de kwartiertariefsensor van de Zonneplan ONE-integratie (`forecast`-attribuut) – geen extra integraties of template-sensoren nodig.",
+        "title": "Bron van de energieprijzen",
+        "description": "Kies waar je energieprijzen vandaan komen. Bij Zonneplan helpt de wizard je aan de integratie **Zonneplan ONE** als je die nog niet hebt.",
         "data": {
           "name": "Naam",
-          "provider": "Provider",
+          "provider": "Provider"
+        },
+        "data_description": {
+          "name": "Naam van deze installatie (zichtbaar bij het apparaat en op de kaart).",
+          "provider": "Zonneplan, EPEX Spot of een willekeurige prijssensor."
+        }
+      },
+      "zonneplan_install": {
+        "title": "Zonneplan ONE is nodig",
+        "description": "De prijzen van Zonneplan komen uit **Zonneplan ONE**, een gratis integratie van een andere ontwikkelaar. Die is nog niet geïnstalleerd.\n\n1. [Open Zonneplan ONE in HACS]({hacs_url}) en kies **Downloaden**.\n2. Herstart Home Assistant.\n3. [Voeg Zonneplan ONE toe]({setup_url}) en log in bij Zonneplan.\n4. Open Victron Smart ESS opnieuw; de prijssensor is dan al ingevuld.\n\nDe Zonneplan-integratie die bij Home Assistant hoort is niet genoeg: de sensoren daarvan hebben geen prijsprognose en geen terugleverprijs.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+        "menu_options": {
+          "zonneplan_check": "Opnieuw controleren",
+          "price_entity": "Zelf een sensor kiezen",
+          "user": "Andere prijsbron kiezen"
+        }
+      },
+      "zonneplan_setup": {
+        "title": "Stel Zonneplan ONE in",
+        "description": "Zonneplan ONE is geïnstalleerd, maar nog niet ingesteld.\n\n1. [Voeg Zonneplan ONE toe]({setup_url}) en log in bij Zonneplan. Dit opent in een nieuw tabblad.\n2. Kom hier terug en kies **Opnieuw controleren**.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+        "menu_options": {
+          "zonneplan_check": "Opnieuw controleren",
+          "price_entity": "Zelf een sensor kiezen",
+          "user": "Andere prijsbron kiezen"
+        }
+      },
+      "zonneplan_waiting": {
+        "title": "Zonneplan ONE heeft nog geen prijzen",
+        "description": "Zonneplan ONE is ingesteld, maar er is geen stroomprijssensor met een prognose gevonden.\n\n- Net toegevoegd? Wacht een minuut en kies **Opnieuw controleren**.\n- [Open anders Zonneplan ONE]({integration_url}) en controleer of er geen fout staat en of de sensor voor het huidige kwartiertarief is ingeschakeld.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+        "menu_options": {
+          "zonneplan_check": "Opnieuw controleren",
+          "price_entity": "Zelf een sensor kiezen",
+          "user": "Andere prijsbron kiezen"
+        }
+      },
+      "price_entity": {
+        "title": "Prijssensor",
+        "description": "De juiste sensor is ingevuld als die is gevonden. Controleer hem even.",
+        "data": {
           "price_entity": "Prijsentiteit",
           "sell_price_entity": "Afzonderlijke verkoopprijsentiteit"
         },
         "data_description": {
-          "name": "Naam van deze installatie (zichtbaar bij het apparaat en op de kaart).",
-          "provider": "Zonneplan, EPEX Spot of een willekeurige prijssensor.",
-          "price_entity": "VERPLICHT · `sensor`. Zonneplan: `sensor.zonneplan_current_quarter_hourly_electricity_tariff`. EPEX Spot: de Market Price-sensor. Moet een prognose voor komende kwartieren bevatten.",
+          "price_entity": "VERPLICHT · `sensor`. Zonneplan: de sensor met het huidige kwartiertarief voor stroom. EPEX Spot: de Market Price-sensor. Moet een prognose voor komende kwartieren bevatten.",
           "sell_price_entity": "Optioneel · `sensor`. Alleen als je terugleverprijs uit een andere sensor komt. Wordt gebruikt als terugleverprijs van de provider."
         }
       },
@@ -124,7 +159,7 @@
     },
     "error": {
       "entity_not_found": "Entiteit niet gevonden.",
-      "no_price_data": "Geen bruikbare prijsprognose gevonden in deze entiteit voor de gekozen provider.",
+      "no_price_data": "Geen bruikbare prijsprognose in deze sensor. Kies voor Zonneplan de kwartiertariefsensor van Zonneplan ONE.",
       "wrong_domain": "Verkeerd type entiteit voor dit veld.",
       "wrong_unit": "Onverwachte eenheid voor dit veld.",
       "writable_conflict": "Deze schrijfbare entiteit wordt al voor een andere functie gebruikt.",
@@ -138,7 +173,7 @@
     "step": {
       "init": {
         "title": "Energieprijsprovider",
-        "description": "Kies waar de prijzen vandaan komen. Zonneplan wordt rechtstreeks gelezen uit de kwartiertariefsensor van de Zonneplan ONE-integratie (`forecast`-attribuut) – geen extra integraties of template-sensoren nodig.",
+        "description": "Kies waar de prijzen vandaan komen. Voor Zonneplan is de kwartiertariefsensor van de integratie **Zonneplan ONE** nodig.",
         "data": {
           "provider": "Provider",
           "price_entity": "Prijsentiteit",
@@ -146,8 +181,32 @@
         },
         "data_description": {
           "provider": "Zonneplan, EPEX Spot of een willekeurige prijssensor.",
-          "price_entity": "VERPLICHT · `sensor`. Zonneplan: `sensor.zonneplan_current_quarter_hourly_electricity_tariff`. EPEX Spot: de Market Price-sensor. Moet een prognose voor komende kwartieren bevatten.",
+          "price_entity": "VERPLICHT · `sensor`. Zonneplan: de sensor met het huidige kwartiertarief voor stroom. EPEX Spot: de Market Price-sensor. Moet een prognose voor komende kwartieren bevatten.",
           "sell_price_entity": "Optioneel · `sensor`. Alleen als je terugleverprijs uit een andere sensor komt. Wordt gebruikt als terugleverprijs van de provider."
+        }
+      },
+      "zonneplan_install": {
+        "title": "Zonneplan ONE is nodig",
+        "description": "De prijzen van Zonneplan komen uit **Zonneplan ONE**, een gratis integratie van een andere ontwikkelaar. Die is nog niet geïnstalleerd.\n\n1. [Open Zonneplan ONE in HACS]({hacs_url}) en kies **Downloaden**.\n2. Herstart Home Assistant.\n3. [Voeg Zonneplan ONE toe]({setup_url}) en log in bij Zonneplan.\n4. Open Victron Smart ESS opnieuw; de prijssensor is dan al ingevuld.\n\nDe Zonneplan-integratie die bij Home Assistant hoort is niet genoeg: de sensoren daarvan hebben geen prijsprognose en geen terugleverprijs.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+        "menu_options": {
+          "zonneplan_check": "Opnieuw controleren",
+          "init": "Terug naar de prijsbron"
+        }
+      },
+      "zonneplan_setup": {
+        "title": "Stel Zonneplan ONE in",
+        "description": "Zonneplan ONE is geïnstalleerd, maar nog niet ingesteld.\n\n1. [Voeg Zonneplan ONE toe]({setup_url}) en log in bij Zonneplan. Dit opent in een nieuw tabblad.\n2. Kom hier terug en kies **Opnieuw controleren**.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+        "menu_options": {
+          "zonneplan_check": "Opnieuw controleren",
+          "init": "Terug naar de prijsbron"
+        }
+      },
+      "zonneplan_waiting": {
+        "title": "Zonneplan ONE heeft nog geen prijzen",
+        "description": "Zonneplan ONE is ingesteld, maar er is geen stroomprijssensor met een prognose gevonden.\n\n- Net toegevoegd? Wacht een minuut en kies **Opnieuw controleren**.\n- [Open anders Zonneplan ONE]({integration_url}) en controleer of er geen fout staat en of de sensor voor het huidige kwartiertarief is ingeschakeld.\n\nKomt deze pagina terug na **Opnieuw controleren**? Dan is het nog niet klaar.",
+        "menu_options": {
+          "zonneplan_check": "Opnieuw controleren",
+          "init": "Terug naar de prijsbron"
         }
       },
       "provider_options": {
@@ -257,7 +316,7 @@
     },
     "error": {
       "entity_not_found": "Entiteit niet gevonden.",
-      "no_price_data": "Geen bruikbare prijsprognose gevonden in deze entiteit voor de gekozen provider.",
+      "no_price_data": "Geen bruikbare prijsprognose in deze sensor. Kies voor Zonneplan de kwartiertariefsensor van Zonneplan ONE.",
       "wrong_domain": "Verkeerd type entiteit voor dit veld.",
       "wrong_unit": "Onverwachte eenheid voor dit veld.",
       "writable_conflict": "Deze schrijfbare entiteit wordt al voor een andere functie gebruikt.",
@@ -454,7 +513,7 @@
     },
     "provider": {
       "options": {
-        "zonneplan": "Zonneplan (native, Zonneplan ONE-integratie)",
+        "zonneplan": "Zonneplan (Zonneplan ONE-integratie)",
         "epex_spot": "EPEX Spot (EPEX Spot-integratie)",
         "generic": "Generieke prijssensor"
       }
