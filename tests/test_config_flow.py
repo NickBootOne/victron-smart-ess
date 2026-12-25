@@ -195,3 +195,37 @@ async def test_review_table_is_translated(
         assert text in table
     for key in ("battery_soc", "grid_setpoint_temporary", "price_entity"):
         assert f"| {key} |" not in table  # names, not keys
+
+
+def suggested(flow, field: str):
+    key = next(k for k in flow["data_schema"].schema if k == field)
+    return key.description["suggested_value"]
+
+
+async def test_options_suggest_the_battery_life_entities(hass: HomeAssistant, freezer) -> None:
+    """Existing installations get the later roles filled in, but nothing else."""
+    freezer.move_to(NOW)
+    set_states(hass)
+    registry = er.async_get(hass)
+    ids = {}
+    for role, key, unit in (
+        ("active_soc_limit", "system_control_active_soc_limit", "%"),
+        ("battery_life_state", "system_ess_batterylife_state_sensor", None),
+        ("battery_voltage", "system_dc_battery_voltage", "V"),
+        ("max_feed_in", "system_ess_max_feed_in_power", "W"),
+    ):
+        entity = registry.async_get_or_create(
+            "sensor", "victron_gx", key, translation_key=key, unit_of_measurement=unit
+        )
+        ids[role] = entity.entity_id
+    entry = MockConfigEntry(domain=DOMAIN, data=entry_data(), version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    options = hass.config_entries.options
+    flow = await options.async_init(entry.entry_id)
+    flow = await options.async_configure(
+        flow["flow_id"], {"provider": "zonneplan", "price_entity": PRICE}
+    )
+    assert flow["step_id"] == "victron"
+    assert suggested(flow, "active_soc_limit") == ids["active_soc_limit"]
+    assert suggested(flow, "battery_life_state") == ids["battery_life_state"]
+    assert suggested(flow, "max_feed_in") is None  # left empty by the user

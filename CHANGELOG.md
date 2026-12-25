@@ -4,6 +4,23 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.23
+### Summary
+EN: See when Victron itself (BatteryLife) blocks discharging or charges your battery from the grid.
+NL: Zie wanneer Victron zelf (BatteryLife) het ontladen blokkeert of je accu vanuit het net laadt.
+### Highlights
+- 🔋 The card explains why the battery is idle or suddenly charging when Victron causes it
+- 📉 The plan and the battery forecast take Victron's current minimum SoC into account
+### Added
+- Two optional entities: the active SoC limit and the BatteryLife state. The wizard finds them automatically.
+- The active minimum SoC in the list of limits on the Overview tab.
+### Changed
+- Nothing is planned for sale below the minimum SoC that Victron applies at that moment.
+### Safety
+- These values are only read. The ESS mode, the minimum SoC and BatteryLife are never changed.
+### Upgrade notes
+- To use this, open Settings > Devices & services > Victron Smart ESS > Configure once and go through the steps. The two new entities are filled in for you when they are found.
+
 ## 2026.12.22
 ### Summary
 EN: Home Assistant now warns you when feed-in prices are outdated or missing, without opening the card.

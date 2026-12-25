@@ -32,6 +32,9 @@ view: planning
     lowest battery SoC once household use is learned; before that only planned sells
     count, down to the minimum sell SoC. Hidden when nothing changes within the forecast
     or the SoC is unknown.
+  - Also under the SoC: a note while Victron itself blocks discharging or charges from the
+    grid, for example because of BatteryLife (see
+    [victron-control.md](victron-control.md#minimum-soc-and-batterylife)).
   - **Now:** battery, grid, solar and EV charger power.
   - **Prices and plan:** buy and sell price, next charge and next sell, expected margin.
   - **System:** safety and communication status, and the active limits (grid import and

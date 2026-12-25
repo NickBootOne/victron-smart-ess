@@ -28,6 +28,8 @@ for example one for each GX device.
      - **Permanent** – `/Settings/CGwacs/AcPowerSetPoint`.
    - See [victron-control.md](victron-control.md).
    - Then confirm or change the setpoint, DESS-mode and ESS-mode entities.
+   - Optional: the active SoC limit and the BatteryLife state, to see and take into account
+     when [Victron blocks discharging](victron-control.md#minimum-soc-and-batterylife).
 4. **Measurements** – battery SoC (required) and optional entities:
    - SoC of individual batteries;
    - battery, grid, PV and EV-charger power;

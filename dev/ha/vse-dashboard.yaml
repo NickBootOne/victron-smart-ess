@@ -22,6 +22,8 @@ views:
           - select.gx_sim_dess_mode
           - sensor.sim_zonneplan_current_quarter_hourly_electricity_tariff
           - number.gx_sim_soc
+          - number.gx_sim_active_soc_limit
+          - sensor.gx_sim_batterylife_state
           - sensor.gx_sim_charge_current_limit
           - number.gx_sim_solar_today
           - number.gx_sim_solar_tomorrow

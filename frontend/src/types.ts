@@ -121,6 +121,14 @@ export interface Snapshot {
   next_sell?: PlanSlot | null;
   executed?: Record<string, string>;
   /** Charge until full: status and whether the BMS charge current limit is configured. */
+  /** Victron's own minimum SoC, including BatteryLife. */
+  discharge_floor?: {
+    status: string;
+    blocked: boolean;
+    battery_life: boolean;
+    limit_soc: number | null;
+    resume_soc: number | null;
+  };
   full_charge?: {
     available: boolean;
     status: string;

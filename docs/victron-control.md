@@ -33,6 +33,40 @@ It never changes the ESS mode, the DESS mode, BMS settings or other installation
 - When the DESS mode entity reports anything other than off, the integration blocks all
   control and makes no writes.
 
+## Minimum SoC and BatteryLife
+
+Victron itself stops discharging at the *active SoC limit*, whatever the grid setpoint is.
+The ESS mode decides what that limit is:
+
+- **Optimized (without BatteryLife):** always the minimum SoC you set on the GX.
+- **Optimized (with BatteryLife):** starts at your minimum, but rises by 5 % a day while the
+  battery does not get full enough (up to 80 %). It drops again once the battery reaches
+  85 % and 95 %. In winter the limit can therefore end up far above your minimum.
+
+At the limit discharging is blocked until the SoC is 3 % above it. After 24 hours the
+battery is charged slowly from the grid, and when it is too far below the limit Victron
+charges at high power, also in an expensive quarter. Smart ESS does not control this.
+
+With the optional entities *Active SoC limit* and *BatteryLife state* (step 3 of the
+[wizard](configuration.md)):
+
+- the card shows when Victron blocks discharging or charges by itself, and why;
+- the plan and the battery forecast do not count on energy below the active limit, and
+  nothing is sold below it. The limits you set are only ever raised by this, never lowered.
+
+An unknown or unavailable entity changes nothing.
+
+**What can I do about it?** If the battery should be available every day, consider
+*Optimized (without BatteryLife)* on the GX. Then:
+
+- the battery can get emptier than with BatteryLife; choose a minimum SoC with the reserve
+  you want;
+- let the battery charge completely now and then, as its manufacturer advises, so the cells
+  are balanced. See [charge until completely full](trading-strategy.md#charge-until-completely-full).
+
+Smart ESS only reads these values. It never changes the ESS mode, the minimum SoC or
+BatteryLife; that choice is yours.
+
 ## Read-back and watchdog
 
 - **Read-back.** After a write, the setpoint entity is read back. After 15 s, a difference

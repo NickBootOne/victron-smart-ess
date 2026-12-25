@@ -861,3 +861,76 @@ async def test_outdated_zonneplan_notice(hass: HomeAssistant, freezer, monkeypat
     hass.states.async_set(PRICE, "0.25", fixed)
     await c.async_refresh()
     assert _notice(hass, entry, "zonneplan_outdated") is None
+
+
+FLOOR = "sensor.garage_gx_device_active_soc_limit"
+BL_STATE = "sensor.garage_victron_venus_ess_batterylife_state"
+
+
+async def _floor_case(
+    hass: HomeAssistant, freezer, soc: str, limit: str, state: str
+) -> MockConfigEntry:
+    freezer.move_to(NOW)
+    set_states(hass, soc=soc)
+    hass.states.async_set(FLOOR, limit, {"unit_of_measurement": "%"})
+    hass.states.async_set(BL_STATE, state)
+    data = entry_data()
+    data["entities"].update({"active_soc_limit": FLOOR, "battery_life_state": BL_STATE})
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_battery_life_is_shown_and_never_written(
+    hass: HomeAssistant, freezer, writes
+) -> None:
+    entry = await _floor_case(
+        hass, freezer, "36", "45.0", "soc_below_battery_life_dynamic_soc_limit"
+    )
+    c = entry.runtime_data
+    assert c.snapshot_dict()["discharge_floor"] == {
+        "status": "blocked",
+        "blocked": True,
+        "battery_life": True,
+        "limit_soc": 45.0,
+        "resume_soc": 48.0,
+    }
+    hass.states.async_set(BL_STATE, "recharge")
+    c.settings_manager.update({"simulation": False})
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert c.snapshot_dict()["discharge_floor"]["status"] == "recharge"
+    assert {w.data["entity_id"] for w in writes} <= {RAM}
+
+    # Connection lost: unknown, not the last known values.
+    hass.states.async_set(BL_STATE, "unavailable")
+    hass.states.async_set(FLOOR, "unavailable")
+    await c.async_refresh()
+    floor = c.snapshot_dict()["discharge_floor"]
+    assert (floor["status"], floor["blocked"], floor["limit_soc"]) == ("unknown", False, None)
+
+
+async def test_no_battery_life_entities_changes_nothing(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(NOW)
+    set_states(hass)
+    entry = await setup_entry(hass)
+    floor = entry.runtime_data.snapshot_dict()["discharge_floor"]
+    assert (floor["status"], floor["blocked"], floor["limit_soc"]) == ("unknown", False, None)
+
+
+@pytest.mark.parametrize(("limit", "action"), [("20", "sell"), ("75", "idle"), ("unknown", "sell")])
+async def test_nothing_is_sold_below_the_active_limit(
+    hass: HomeAssistant, freezer, writes, limit: str, action: str
+) -> None:
+    entry = await _floor_case(hass, freezer, "70", limit, "self_consumption")
+    c = entry.runtime_data
+    before = c.settings.to_dict()
+    await c.async_set_mode("force_sell")
+    await c.async_refresh()
+    assert c.data.decision.action == action
+    await hass.async_block_till_done()
+    # Nothing to sell: the forced mode ends, as at the user's own minimum.
+    assert str(c.settings.control_mode) == ("auto" if action == "idle" else "force_sell")
+    assert c.settings.min_sell_soc == before["min_sell_soc"]  # the user's setting stays

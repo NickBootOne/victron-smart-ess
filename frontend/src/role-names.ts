@@ -20,6 +20,14 @@ export const ROLE_NAMES: Record<string, { en: string; nl: string }> = {
     "en": "ESS mode",
     "nl": "ESS-modus"
   },
+  "active_soc_limit": {
+    "en": "Active SoC limit",
+    "nl": "Actieve SoC-ondergrens"
+  },
+  "battery_life_state": {
+    "en": "BatteryLife state",
+    "nl": "BatteryLife-status"
+  },
   "max_feed_in": {
     "en": "ESS maximum feed-in",
     "nl": "ESS maximaal terugleververmogen"

@@ -16,6 +16,7 @@ import {
   fmtLongDate,
   fmtPeriodKey,
   fmtQuarters,
+  floorText,
   limitRows,
   roleEntity,
   type LimitRow,
@@ -37,6 +38,8 @@ import { VERSION } from "./version";
 type Tab = "overview" | "planning" | "settings" | "history" | "diagnostics";
 const TABS: Tab[] = ["overview", "planning", "settings", "history", "diagnostics"];
 const DOMAIN = "victron_smart_ess";
+const BATTERY_LIFE_DOCS =
+  "https://github.com/NickBootOne/victron-smart-ess/blob/main/docs/victron-control.md#minimum-soc-and-batterylife";
 
 export class VictronSmartEssCard extends LitElement {
   static override properties = {
@@ -334,6 +337,7 @@ export class VictronSmartEssCard extends LitElement {
           ? html`<div class="individual">${this.tr("label.individual")}:
               ${(r.soc_individual as (number | null)[]).map((v, i) => this._link(html`#${i + 1} ${fmtNumber(v, 0, "%", this.loc)}`, socCells[i]?.entity_id, "chip"))}</div>`
           : nothing}
+        ${this._floorNote(d)}
       </div>
 
       <section>
@@ -398,6 +402,15 @@ export class VictronSmartEssCard extends LitElement {
         ${fullCharge ? html`<div class="muted small">${fullCharge}</div>` : nothing}
       </section>
     `;
+  }
+
+  /** Why the battery is idle or charging without Smart ESS: Victron's own minimum SoC. */
+  private _floorNote(d: Snapshot): TemplateResult | typeof nothing {
+    const charging = d.decision?.action === "charge" && !d.settings.simulation;
+    const text = floorText(d.discharge_floor, this.loc, (k) => this.tr(k), charging);
+    if (!text) return nothing;
+    return html`<div class="floor small">⚠ ${text}
+      ${d.discharge_floor?.battery_life ? html`<a href=${BATTERY_LIFE_DOCS} target="_blank" rel="noreferrer">${this.tr("floor.docs")}</a>` : nothing}</div>`;
   }
 
   /** Explains the "charge until full" switch; the status comes from the engine. */
@@ -982,6 +995,8 @@ export class VictronSmartEssCard extends LitElement {
     .status.sell .dot { background: var(--vse-sell); }
     .status-reason { margin-top: 2px; }
     .status-sub { font-size: 0.85em; margin-top: 2px; }
+    .floor { margin-top: 8px; padding: 6px 10px; border-left: 3px solid var(--warning-color, #ffa600); line-height: 1.4; }
+    .floor a { color: var(--primary-color); }
     .eta { margin: -2px 0 6px; }
     .soc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
     .soc-pct { font-size: 1.15em; margin-left: 4px; }

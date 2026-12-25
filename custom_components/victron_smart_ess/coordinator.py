@@ -46,6 +46,7 @@ from .const import (
 )
 from .engine.consumption import house_load_w
 from .engine.decision import Decision, DecisionInput, decide
+from .engine.discharge_floor import DischargeFloor, evaluate_floor, with_floor
 from .engine.full_charge import (
     TOP_SOC,
     FullChargeStatus,
@@ -89,6 +90,7 @@ class Snapshot:
     prices: dict[str, Any]
     executed: dict[str, str] = field(default_factory=dict)
     full_charge: FullChargeStatus = FullChargeStatus.OFF
+    discharge_floor: DischargeFloor = field(default_factory=DischargeFloor)
 
 
 def limits_from_entry(entry: ConfigEntry) -> InstallationLimits:
@@ -422,6 +424,14 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             )
         return result
 
+    def _discharge_floor(self, now: datetime) -> DischargeFloor:
+        """Victron's own minimum SoC. These change rarely, so their age says nothing: when
+        the connection is lost they become unavailable, which counts as unknown."""
+        state = self._state("battery_life_state")
+        return evaluate_floor(
+            state.state if state else None, self._role_reading("active_soc_limit", now).value
+        )
+
     # --------------------------------------------------------------- update
     async def _async_update_data(self) -> Snapshot:
         now = dt_util.utcnow()
@@ -444,12 +454,16 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         today = now.astimezone(tz).date()
         grid = self._role_reading("grid_power", now, POWER_FACTORS)
 
+        floor = self._discharge_floor(now)
+        # Victron refuses to discharge below its own limit: plan and sell accordingly.
+        effective = with_floor(settings, floor)
+
         plan: Plan | None = None
         try:
             plan = build_plan(
                 PlanInput(
                     prices=slots,
-                    settings=settings,
+                    settings=effective,
                     limits=self.limits,
                     now=now,
                     tz=tz,
@@ -507,7 +521,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         decision = decide(
             DecisionInput(
                 plan=plan,
-                settings=settings,
+                settings=effective,
                 limits=self.limits,
                 safety=safety,
                 now=now,
@@ -555,6 +569,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
             prices=price_info,
             executed=dict(self.executed),
             full_charge=full_charge,
+            discharge_floor=floor,
         )
 
     def _rest_power_w(self, now: datetime, grid: Reading) -> float | None:
@@ -966,6 +981,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                 "next_charge": next_charge.as_dict() if next_charge else None,
                 "next_sell": next_sell.as_dict() if next_sell else None,
                 "executed": data.executed,
+                "discharge_floor": data.discharge_floor.as_dict(),
                 "full_charge": {
                     "available": self.charge_limit_configured,
                     "status": str(data.full_charge),
