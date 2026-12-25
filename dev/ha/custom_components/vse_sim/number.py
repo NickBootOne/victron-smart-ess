@@ -25,6 +25,7 @@ async def async_setup_platform(
             SolarForecastInput(sim, "today"),
             SolarForecastInput(sim, "tomorrow"),
             SocInput(sim),
+            ActiveSocLimit(sim),
             ExtraLoad(sim),
         ]
     )
@@ -139,4 +140,19 @@ class SocInput(SimEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         self.sim.soc = value
+        self.async_write_ha_state()
+
+
+class ActiveSocLimit(SocInput):
+    """Set Victron's active minimum SoC, to test BatteryLife."""
+
+    def __init__(self, sim: Sim) -> None:
+        SimEntity.__init__(self, sim, "number", "active_soc_limit", "Active SoC limit")
+
+    @property
+    def native_value(self) -> float:
+        return self.sim.active_soc_limit
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.sim.active_soc_limit = value
         self.async_write_ha_state()

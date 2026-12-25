@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregateHistory, aggregateSavings, reviewSlots, localDate, periodKey, priceScale, slotCategory, slotKey, yFor } from "../src/format";
+import { aggregateHistory, aggregateSavings, reviewSlots, localDate, periodKey, priceScale, slotCategory, slotKey, yFor, floorText, limitRows } from "../src/format";
 import { STRINGS, CODES } from "../src/localize";
 import { SETTINGS, changePayload } from "../src/settings-schema";
 import type { PlanSlot } from "../src/types";
@@ -146,5 +146,37 @@ describe("aggregateSavings", () => {
     expect(out.get("2026-12")?.cost).toEqual({ without_eur: 9, with_eur: 7.5, complete: false, partial: true });
     expect(out.get("2026-11")?.cost).toBeNull();
     expect(aggregateSavings({ "2026-12-02": cost(5, 3) }, "day").get("2026-12-02")?.cost?.complete).toBe(true);
+  });
+});
+
+describe("Victron minimum SoC", () => {
+  const tr = (lang: "en" | "nl") => (key: string) => STRINGS[lang][key] ?? key;
+  const floor = { status: "blocked", blocked: true, battery_life: true, limit_soc: 45, resume_soc: 48 };
+
+  it("explains a blocked battery with the limits and BatteryLife", () => {
+    const nl = floorText(floor, "nl", tr("nl")) ?? "";
+    expect(nl).toContain("De ondergrens is nu 45 %; ontladen kan weer boven 48 %.");
+    expect(nl).toContain("BatteryLife");
+    expect(floorText({ ...floor, battery_life: false }, "en", tr("en"))).not.toContain("BatteryLife");
+  });
+
+  it("does not say that Victron charges by itself while Smart ESS charges", () => {
+    const recharge = { ...floor, status: "recharge" };
+    expect(floorText(recharge, "en", tr("en"))).toContain("not controlled by Smart ESS");
+    expect(floorText(recharge, "en", tr("en"), true)).toContain("blocks discharging");
+    expect(floorText(recharge, "en", tr("en"), true)).not.toContain("not controlled");
+  });
+
+  it("leaves out unknown limits and says nothing when not blocked", () => {
+    const text = floorText({ ...floor, limit_soc: null, resume_soc: null }, "en", tr("en"));
+    expect(text).not.toMatch(/\{|null|–/);
+    expect(floorText({ ...floor, status: "ok", blocked: false }, "en", tr("en"))).toBeNull();
+    expect(floorText(undefined, "en", tr("en"))).toBeNull();
+  });
+
+  it("has a text for every blocked status and shows the limit in the list", () => {
+    for (const lang of ["en", "nl"] as const)
+      for (const status of ["blocked", "slow_charge", "recharge"]) expect(STRINGS[lang][`floor.${status}`]).toBeTruthy();
+    expect(limitRows({ discharge_floor: floor }, "en", (k) => k)).toEqual([["limit.soc_floor", "45 %", "active_soc_limit"]]);
   });
 });

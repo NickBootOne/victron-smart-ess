@@ -47,7 +47,7 @@ async def async_setup_platform(
 ) -> None:
     sim: Sim = hass.data[DOMAIN]
     entities: list[SensorEntity] = [Measurement(sim, m) for m in MEASUREMENTS]
-    entities.append(PriceSensor(sim))
+    entities += [PriceSensor(sim), BatteryLifeState(sim)]
     entities += [SolarForecast(sim, "today"), SolarForecast(sim, "tomorrow")]
     add(entities)
 
@@ -65,6 +65,15 @@ class Measurement(SimEntity, SensorEntity):
     @property
     def native_value(self) -> float:
         return self._value(self.sim)
+
+
+class BatteryLifeState(SimEntity, SensorEntity):
+    def __init__(self, sim: Sim) -> None:
+        super().__init__(sim, "sensor", "batterylife_state", "ESS BatteryLife state")
+
+    @property
+    def native_value(self) -> str:
+        return self.sim.battery_life_state
 
 
 class SolarForecast(SimEntity, SensorEntity):

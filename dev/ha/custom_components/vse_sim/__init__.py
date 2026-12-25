@@ -42,6 +42,8 @@ class Sim:
     max_feed_in: float = 100.0
     ess_mode: str = "optimized_no_battery_life"
     dess_mode: str = "off"
+    active_soc_limit: float = 20.0  # adjustable; real BatteryLife raises it by 5 % a day
+    battery_life_state: str = "self_consumption_soc_above_min"
     load_w: float = 0.0
     extra_load_w: float = 0.0  # adjustable, to test use above the solar yield
     pv_w: float = 0.0
@@ -58,6 +60,28 @@ class Sim:
     def target_grid_w(self) -> float:
         return self.setpoint_ram if self.setpoint_ram is not None else self.setpoint_permanent
 
+    def _battery_life(self, battery: float) -> float:
+        """Block discharging at the active SoC limit, like Venus OS (simplified)."""
+        life = self.ess_mode == "optimized_with_battery_life"
+        ok, low, charge = (
+            ("self_consumption", "soc_below_battery_life_dynamic_soc_limit", "recharge")
+            if life
+            else (
+                "self_consumption_soc_above_min",
+                "self_consumption_soc_below_min",
+                "recharge_no_battery_life",
+            )
+        )
+        limit = self.active_soc_limit
+        start, stop = (limit - 10, limit - 5) if life else (limit - 5, limit)
+        was_low = self.battery_life_state not in ("self_consumption", ok)
+        if self.soc <= start or (self.battery_life_state == charge and self.soc < stop):
+            self.battery_life_state = charge
+            return 8000.0
+        blocked = self.soc <= limit or (was_low and self.soc <= limit + 3)
+        self.battery_life_state = low if blocked else ok
+        return max(battery, 0.0) if blocked else battery
+
     def tick(self, now: dt.datetime, seconds: float) -> None:
         local = dt_util.as_local(now)
         hour = local.hour + local.minute / 60
@@ -70,6 +94,7 @@ class Sim:
             self.setpoint_ram, self.setpoint_ram_at = None, None
         battery = self.target_grid_w() - self.load_w + self.pv_w  # + = charging
         battery = max(-MAX_BATTERY_W, min(MAX_BATTERY_W, battery))
+        battery = self._battery_life(battery)
         if (battery > 0 and self.ccl_a <= 0) or (battery < 0 and self.soc <= MIN_SOC):
             battery = 0.0
         self.soc = max(0.0, min(100.0, self.soc + battery * seconds / 3600 / (CAPACITY_KWH * 10)))

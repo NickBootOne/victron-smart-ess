@@ -91,6 +91,26 @@ ROLES: tuple[EntityRole, ...] = (
         group="control",
     ),
     EntityRole(
+        "active_soc_limit",
+        ("sensor", "number"),
+        PCT,
+        example="sensor.gx_device_active_soc_limit",
+        feature="battery_life_display",
+        translation_keys=("system_control_active_soc_limit",),
+        id_hints=("active_soc_limit",),
+        group="control",
+    ),
+    EntityRole(
+        "battery_life_state",
+        ("sensor",),
+        example="sensor.gx_device_ess_batterylife_state",
+        feature="battery_life_display",
+        # The state, not the ESS mode select (system_ess_batterylife_state).
+        translation_keys=("system_ess_batterylife_state_sensor",),
+        id_hints=("batterylife_state",),
+        group="control",
+    ),
+    EntityRole(
         "max_feed_in",
         ("number", "sensor"),
         ("W",),

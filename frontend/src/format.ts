@@ -1,6 +1,6 @@
 /** Pure formatting and aggregation helpers (unit tested). */
 
-import type { DaySavings, PlanSlot } from "./types";
+import type { DaySavings, PlanSlot, Snapshot } from "./types";
 
 /** Home Assistant profile settings that affect formatting (hass.locale). */
 export interface HaLocale {
@@ -90,6 +90,7 @@ export type LimitRow = [label: string, value: string, role?: string];
 export interface LimitSource {
   limits?: { max_grid_import_w?: number | null; max_grid_export_w?: number | null } | Record<string, any>;
   readings?: Record<string, any>;
+  discharge_floor?: Snapshot["discharge_floor"];
 }
 
 const isNumber = (v: unknown): v is number => typeof v === "number" && !Number.isNaN(v);
@@ -125,8 +126,33 @@ export function limitRows(d: LimitSource, loc: Loc | string, tr: (key: string) =
   };
   bms("limit.charge", "charge_current_limit", d.readings?.ccl_a, d.readings?.bms_charge_limit_w);
   bms("limit.discharge", "discharge_current_limit", d.readings?.dcl_a, d.readings?.bms_discharge_limit_w);
+  const floor = d.discharge_floor?.limit_soc;
+  if (isNumber(floor)) rows.push([tr("limit.soc_floor"), fmtNumber(floor, 0, "%", loc), "active_soc_limit"]);
   if (isNumber(feed) && feed >= 0) rows.push([tr("limit.feed_in"), fmtPower(feed, loc), "max_feed_in"]);
   return rows;
+}
+
+/**
+ * Explains that Victron itself blocks discharging or charges; null when it does not.
+ * While Smart ESS is `charging` as well, only the blocked discharging is worth a note.
+ */
+export function floorText(
+  floor: Snapshot["discharge_floor"],
+  loc: Loc | string,
+  tr: (key: string) => string,
+  charging = false,
+): string | null {
+  if (!floor?.blocked) return null;
+  const parts = [tr(`floor.${charging ? "blocked" : floor.status}`)];
+  if (isNumber(floor.limit_soc) && isNumber(floor.resume_soc)) {
+    parts.push(
+      tr("floor.limit")
+        .replace("{limit}", fmtNumber(floor.limit_soc, 0, "%", loc))
+        .replace("{resume}", fmtNumber(floor.resume_soc, 0, "%", loc)),
+    );
+  }
+  if (floor.battery_life) parts.push(tr("floor.battery_life"));
+  return parts.join(" ");
 }
 
 export function fmtNumber(value: number | null | undefined, digits = 1, unit = "", loc: Loc | string = "en"): string {

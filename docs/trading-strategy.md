@@ -162,7 +162,8 @@ With `consumption_planning` on (default) and a ready profile:
 
 - **SoC forecast:** every quarter moves the battery by `grid setpoint − (house − solar)`.
   Idle quarters drain in the evening down to `battery_floor_soc` (default 10 %, the
-  Victron ESS minimum SoC) and fill with solar surplus. The floor is never higher than
+  Victron ESS minimum SoC) and fill with solar surplus. When Victron's active SoC limit is
+  known and higher, [that limit](victron-control.md#minimum-soc-and-batterylife) counts. The floor is never higher than
   `min_sell_soc`.
 - **Reserve for the house** (balanced strategy only): where the forecast shows the
   battery running down to the floor, the automatic sells since the last charge before

@@ -45,6 +45,18 @@ ROLE_TEXT = {
         "Optional · read · `select`. Choose 'ESS mode' (e.g. 'Optimized (without BatteryLife)'), not 'ESS mode (Hub4)', which only shows phase compensation. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
         "Optioneel · lezen · `select`. Kies 'ESS mode' (bijv. 'Optimized (without BatteryLife)'), niet 'ESS mode (Hub4)', die alleen fasecompensatie toont. Voorbeeld: `select.gx_device_ess_mode`. Getoond op het dashboard; wordt nooit automatisch gewijzigd.",
     ),
+    "active_soc_limit": (
+        "Active SoC limit",
+        "Actieve SoC-ondergrens",
+        "Optional · read · `sensor`, unit %. Victron GX: 'Active SoC limit'. The SoC at which Victron stops discharging now; BatteryLife can raise it far above your own minimum. Used for the plan and the battery forecast; never written.",
+        "Optioneel · lezen · `sensor`, eenheid %. Victron GX: 'Active SoC limit'. De SoC waarbij Victron nu stopt met ontladen; BatteryLife kan die ver boven je eigen minimum zetten. Gebruikt voor de planning en de accuverwachting; wordt niet geschreven.",
+    ),
+    "battery_life_state": (
+        "BatteryLife state",
+        "BatteryLife-status",
+        "Optional · read · `sensor`. Victron GX: 'ESS BatteryLife state' (not 'ESS mode'). Shows on the dashboard when Victron blocks discharging or charges from the grid by itself; never written.",
+        "Optioneel · lezen · `sensor`. Victron GX: 'ESS BatteryLife state' (niet 'ESS mode'). Laat op het dashboard zien wanneer Victron ontladen blokkeert of zelf vanuit het net laadt; wordt niet geschreven.",
+    ),
     "max_feed_in": (
         "ESS maximum feed-in",
         "ESS maximaal terugleververmogen",
@@ -622,6 +634,8 @@ VICTRON_FIELDS = [
     "grid_setpoint_permanent",
     "dess_mode",
     "ess_mode",
+    "active_soc_limit",
+    "battery_life_state",
     "max_feed_in",
     "max_discharge",
 ]

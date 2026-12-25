@@ -83,6 +83,8 @@
           "grid_setpoint_permanent": "Permanent AC power setpoint",
           "dess_mode": "DESS mode",
           "ess_mode": "ESS mode",
+          "active_soc_limit": "Active SoC limit",
+          "battery_life_state": "BatteryLife state",
           "max_feed_in": "ESS maximum feed-in",
           "max_discharge": "Maximum discharge power"
         },
@@ -94,6 +96,8 @@
           "grid_setpoint_permanent": "Optional · WRITE only with the permanent method · `number`, unit W. `/Settings/CGwacs/AcPowerSetPoint` – the normal ESS grid setpoint, stored in flash. Example: `number.gx_device_ac_power_setpoint` (Victron GX: 'Grid setpoint'). With the temporary method it is only shown for reference.",
           "dess_mode": "Strongly recommended · read · `select`. Example: `select.gx_device_dess_mode`. Used to detect Victron Dynamic ESS; when DESS is active this integration never writes setpoints. Without it the conflict check is disabled.",
           "ess_mode": "Optional · read · `select`. Choose 'ESS mode' (e.g. 'Optimized (without BatteryLife)'), not 'ESS mode (Hub4)', which only shows phase compensation. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
+          "active_soc_limit": "Optional · read · `sensor`, unit %. Victron GX: 'Active SoC limit'. The SoC at which Victron stops discharging now; BatteryLife can raise it far above your own minimum. Used for the plan and the battery forecast; never written.",
+          "battery_life_state": "Optional · read · `sensor`. Victron GX: 'ESS BatteryLife state' (not 'ESS mode'). Shows on the dashboard when Victron blocks discharging or charges from the grid by itself; never written.",
           "max_feed_in": "Optional · read · `number`/`sensor`, unit W. Victron GX: 'ESS maximum feed-in'. Displayed as active limit; never written.",
           "max_discharge": "Optional · read · `number`/`sensor`, unit W. Victron GX: 'Maximum discharge power'. Displayed as active limit; never written."
         }
@@ -240,6 +244,8 @@
           "grid_setpoint_permanent": "Permanent AC power setpoint",
           "dess_mode": "DESS mode",
           "ess_mode": "ESS mode",
+          "active_soc_limit": "Active SoC limit",
+          "battery_life_state": "BatteryLife state",
           "max_feed_in": "ESS maximum feed-in",
           "max_discharge": "Maximum discharge power"
         },
@@ -251,6 +257,8 @@
           "grid_setpoint_permanent": "Optional · WRITE only with the permanent method · `number`, unit W. `/Settings/CGwacs/AcPowerSetPoint` – the normal ESS grid setpoint, stored in flash. Example: `number.gx_device_ac_power_setpoint` (Victron GX: 'Grid setpoint'). With the temporary method it is only shown for reference.",
           "dess_mode": "Strongly recommended · read · `select`. Example: `select.gx_device_dess_mode`. Used to detect Victron Dynamic ESS; when DESS is active this integration never writes setpoints. Without it the conflict check is disabled.",
           "ess_mode": "Optional · read · `select`. Choose 'ESS mode' (e.g. 'Optimized (without BatteryLife)'), not 'ESS mode (Hub4)', which only shows phase compensation. Example: `select.gx_device_ess_mode`. Shown on the dashboard; never changed automatically.",
+          "active_soc_limit": "Optional · read · `sensor`, unit %. Victron GX: 'Active SoC limit'. The SoC at which Victron stops discharging now; BatteryLife can raise it far above your own minimum. Used for the plan and the battery forecast; never written.",
+          "battery_life_state": "Optional · read · `sensor`. Victron GX: 'ESS BatteryLife state' (not 'ESS mode'). Shows on the dashboard when Victron blocks discharging or charges from the grid by itself; never written.",
           "max_feed_in": "Optional · read · `number`/`sensor`, unit W. Victron GX: 'ESS maximum feed-in'. Displayed as active limit; never written.",
           "max_discharge": "Optional · read · `number`/`sensor`, unit W. Victron GX: 'Maximum discharge power'. Displayed as active limit; never written."
         }

@@ -33,6 +33,8 @@ STEP_DATA: dict[str, Any] = {
     "grid_setpoint_permanent": "number.gx_sim_grid_setpoint",
     "dess_mode": "select.gx_sim_dess_mode",
     "ess_mode": "select.gx_sim_ess_mode",
+    "active_soc_limit": "number.gx_sim_active_soc_limit",
+    "battery_life_state": "sensor.gx_sim_batterylife_state",
     "max_feed_in": "number.gx_sim_max_feed_in",
     "battery_power": "sensor.gx_sim_battery_power",
     "grid_power": "sensor.gx_sim_grid_power",

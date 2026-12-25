@@ -52,9 +52,14 @@ CONTROL_ROLES = (
     "grid_setpoint_permanent",
     "dess_mode",
     "ess_mode",
+    "active_soc_limit",
+    "battery_life_state",
     "max_feed_in",
     "max_discharge",
 )
+# Read-only roles added after the first release: also suggested when an existing
+# installation is changed. The other roles keep what the user chose, also when empty.
+LATER_ROLES = ("active_soc_limit", "battery_life_state")
 MEASUREMENT_ROLES = (
     "battery_power",
     "grid_power",
@@ -546,8 +551,10 @@ class VictronSmartEssOptionsFlow(_FlowLogic, OptionsFlow):
                 entities.update({k: v for k, v in user_input.items() if v})
                 self.data[CONF_ENTITIES] = entities
                 return await self.async_step_measurements()
+        found = detect_victron(self.hass, self.data.get(CONF_GX_DEVICE))
+        later = {k: v for k, v in found.items() if k in LATER_ROLES}
         return self.async_show_form(
-            step_id="victron", data_schema=self._victron_schema({}), errors=errors
+            step_id="victron", data_schema=self._victron_schema(later), errors=errors
         )
 
     async def async_step_measurements(
