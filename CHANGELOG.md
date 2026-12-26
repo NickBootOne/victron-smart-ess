@@ -4,6 +4,18 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.24
+### Summary
+EN: Charging no longer starts and stops repeatedly within a quarter.
+NL: Het laden start en stopt niet meer steeds binnen een kwartier.
+### Highlights
+- 🔋 Once charging towards the daily target has started, the quarter is finished
+### Fixed
+- Charging could stop and start again several times when the battery level moved up and down by 1 %.
+- When charging starts in the middle of a quarter, the plan now counts only the time that is left in it.
+### Safety
+- Charging still stops right away at the target, at the maximum SoC, when a safety check or the BMS intervenes, or when you switch it off.
+
 ## 2026.12.23
 ### Summary
 EN: See when Victron itself (BatteryLife) blocks discharging or charges your battery from the grid.

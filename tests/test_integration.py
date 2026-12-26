@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -424,6 +424,58 @@ async def test_solar_forecast_sets_daily_charge_target(hass: HomeAssistant, free
     )
     await hass.async_block_till_done()
     assert hass.states.get(switch).state == "on"
+
+
+async def test_charging_does_not_flap_within_a_quarter(
+    hass: HomeAssistant, freezer, writes
+) -> None:
+    """Issue #45: 80 % needs the running quarter, 81 % does not. It must be finished."""
+    freezer.move_to("2026-12-09T23:02:00+01:00")
+    midnight = datetime.fromisoformat("2026-12-09T00:00:00+01:00")
+    prices = [0.36] * 92 + [0.20, 0.17, 0.16, 0.15] + [0.36] * 96
+    forecast = [
+        {
+            "start_date": (midnight + timedelta(minutes=15 * i)).isoformat(),
+            "end_date": (midnight + timedelta(minutes=15 * (i + 1))).isoformat(),
+            "price_tax_included": {"amount": round(price * 1e7)},
+        }
+        for i, price in enumerate(prices)
+    ]
+
+    def states(soc: str) -> None:
+        # The setpoint reads back what was written last, as on a real installation.
+        set_states(hass, soc=soc, ram=str(writes[-1].data["value"]) if writes else "unknown")
+        hass.states.async_set(PRICE, "0.20", {"forecast": forecast})
+        hass.states.async_set("sensor.solar_today", "0", {"unit_of_measurement": "kWh"})
+
+    states("81")
+    data = entry_data()
+    data["entities"]["solar_forecast_today"] = "sensor.solar_today"
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data=data, version=1, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    c.settings_manager.update(
+        {
+            "simulation": False,
+            "solar_charging": True,
+            "strategy": "max_self_consumption",
+            "min_margin": 0.5,
+        }
+    )
+
+    async def action(soc: str) -> str:
+        freezer.tick(30)
+        states(soc)
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        return str(c.data.decision.action)
+
+    assert await action("81") == "idle"  # not needed and not started: nothing to finish
+    assert [await action(soc) for soc in ("80", "81", "80", "81", "82")] == ["charge"] * 5
+    assert writes[-1].data["value"] == 8000
+    assert await action("95") == "idle"  # the target still stops it
 
 
 CCL = "sensor.bms_max_charge_current"

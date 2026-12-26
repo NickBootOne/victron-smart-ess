@@ -74,6 +74,10 @@ target  = max_charge_soc − surplus / battery_capacity × 100   (never below so
   at daytime prices. The battery level at the start of
   a future day is unknown and assumed empty, so the plan may show more quarters than
   needed; charging always stops at the target.
+  The plan is recalculated with every change of the battery level. A quarter in which
+  charging towards the target has started is finished, so a change of 1 % cannot stop and
+  restart it. Reaching the target, a safety check, the BMS, or a changed mode or manual
+  block still ends it right away.
 - **Sun expected** (summer): self-use charging stops at the lower target
   (`charge_target_reached`), so the solar surplus has room. The hysteresis gap
   (`max_charge_soc − restart_charge_soc`) applies below the lower target, but at most
