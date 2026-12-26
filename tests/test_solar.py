@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 
@@ -200,7 +200,14 @@ def test_fill_keeps_cheap_night_quarters():
     [(0, 14), (1000, 16), (2000, 18)],  # 24 kWh / ((8 kW - house) * 0.25 h * 0.9)
 )
 def test_fill_counts_on_household_use_while_charging(house_w, quarters):
-    plan = plan_for(winter_prices(), {DAY: 2.0}, solar_charging=True, charge_house_load_w=house_w)
+    midnight = datetime.combine(DAY, time(0, 0), AMS)  # the first quarter counts in full
+    plan = plan_for(
+        winter_prices(),
+        {DAY: 2.0},
+        solar_charging=True,
+        now=midnight,
+        charge_house_load_w=house_w,
+    )
     assert len(charges(plan)) == quarters
     # the setpoint itself never changes: the house load only shapes the plan
     assert all(s.power_w == 8000 for s in charges(plan))
@@ -265,6 +272,58 @@ def test_missing_or_stale_forecast_falls_back_and_says_so():
 def test_today_uses_current_soc():
     full = plan_for(winter_prices(), {DAY: 0.0}, solar_charging=True, soc=94.0)
     assert len(charges(full)) == 1
+
+
+def _winter_evening(soc, *, minute=2, charging=True, overrides=None, **kw):
+    """Four quarters are left today and 23:00 is the dearest; from 81 % three are enough."""
+    today = [0.36] * 92 + [0.20, 0.17, 0.16, 0.15]
+    start = datetime.combine(DAY, time(23, 0), AMS)
+    kw.setdefault("strategy", Strategy.MAX_SELF_CONSUMPTION)
+    # a high normal margin: only the charge target plans these quarters
+    return build_plan(
+        PlanInput(
+            prices=day_slots(DAY, today) + day_slots(TOMORROW, [0.36] * 96),
+            settings=settings(solar_charging=True, min_margin=0.5, **kw),
+            limits=limits(),
+            now=start + timedelta(minutes=minute),
+            tz=AMS,
+            overrides=overrides or {},
+            soc=soc,
+            solar_kwh={DAY: 0.0, TOMORROW: None},
+            charging_slot=start.astimezone(UTC) if charging else None,
+        )
+    )
+
+
+def test_running_charge_quarter_is_finished_when_soc_rises():
+    # Issue #45: at 80 % three quarters (4.725 kWh) no longer cover 4.8 kWh, at 81 % they do.
+    assert _winter_evening(80.0, charging=False).slots[92].action is Action.CHARGE
+    assert _winter_evening(81.0, charging=False).slots[92].action is Action.IDLE
+    for soc in (80.0, 81.0, 80.0, 84.0):
+        assert _winter_evening(soc).slots[92].action is Action.CHARGE
+
+
+def test_running_charge_quarter_counts_only_the_time_left():
+    # 82 %: 4.16 kWh needed. The last 3 minutes give 0.3 kWh, so all others stay planned.
+    plan = _winter_evening(82.0, minute=12)
+    assert [s.action for s in plan.slots[92:96]] == [Action.CHARGE] * 4
+
+
+def test_running_charge_quarter_still_stops_at_target():
+    s = settings(solar_charging=True)
+    now = datetime.combine(DAY, time(23, 2), AMS)
+    d = _decide(_winter_evening(95.0), s, 95.0, now, last=Action.CHARGE)
+    assert d.action is Action.IDLE and d.reason == "max_soc_reached"
+    # and it does not start again just below the target
+    d = _decide(_winter_evening(94.0), s, 94.0, now, last=Action.IDLE)
+    assert d.action is Action.IDLE and d.reason == "above_restart_soc"
+
+
+def test_running_charge_quarter_ends_on_block_switch_or_price():
+    key = slot_key(datetime.combine(DAY, time(23, 0), AMS))
+    assert _winter_evening(81.0, overrides={key: "block"}).slots[92].action is Action.IDLE
+    assert _winter_evening(81.0, auto_charge=False).slots[92].action is Action.IDLE
+    assert _winter_evening(81.0, solar_fill_min_margin=0.2).slots[92].action is Action.IDLE
 
 
 def test_past_quarters_are_never_filled():

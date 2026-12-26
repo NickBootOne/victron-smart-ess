@@ -158,6 +158,8 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self.notifier = Notifier(hass)
         self.last_action: Action = Action.IDLE
+        # Quarter in which charging towards the target started; it is finished (issue #45).
+        self._charging_slot: datetime | None = None
         self.executed: dict[str, str] = {}
         self.last_error: str | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -475,6 +477,7 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
                     taper_quarters=taper_quarters(self._taper_minutes),
                     bms_charge_w=self._bms_charge_w(now),
                     expected_load=self.consumption.expected(_quarter_starts(now), tz),
+                    charging_slot=self._charging_slot,
                 )
             )
         except Exception as err:
@@ -538,6 +541,15 @@ class VictronSmartEssCoordinator(DataUpdateCoordinator[Snapshot]):
         await self._actuate(decision, safety)
         previous_action = self.last_action
         self.last_action = decision.action if decision.action is not Action.NONE else Action.IDLE
+        running = plan.slot_at(now) if plan else None
+        if (
+            running is not None
+            and decision.action is Action.CHARGE
+            and decision.controller == "victron_smart_ess"
+            and running.override is None
+            and "charge_target_fill" in running.reasons
+        ):
+            self._charging_slot = running.start
         if current is not None:
             self.executed[slot_key(current.start)] = str(decision.action)
         self._prune_executed(now)

@@ -89,6 +89,9 @@ class PlanInput:
     bms_charge_w: float | None = None
     # Learned household load per future quarter start (UTC); empty while still learning.
     expected_load: dict[datetime, Expected] = field(default_factory=dict)
+    # Start of the quarter in which charging towards the target has already started: that
+    # quarter is finished, so a small SoC change cannot stop and restart it (issue #45).
+    charging_slot: datetime | None = None
 
 
 # Above this SoC the BMS lowers its charge current on purpose (absorption): that says
@@ -357,6 +360,8 @@ def build_plan(inp: PlanInput) -> Plan:
         return _fill_to_target(
             [s for s in slots if s.start.astimezone(tz).date() == day],
             limits.battery_capacity_kwh * (target_soc - start_soc) / 100,
+            now=now,
+            charging_slot=inp.charging_slot,
             extra_quarters=extra_quarters,
             # A manual sell is applied later, so that quarter cannot supply any charge.
             is_blocked=lambda s: (
@@ -532,6 +537,8 @@ def _fill_to_target(
     day_slots: list[PlanSlot],
     need_kwh: float,
     *,
+    now: datetime,
+    charging_slot: datetime | None = None,
     extra_quarters: int = 0,
     is_blocked: Callable[[PlanSlot], bool],
     energy_value: Callable[[datetime, float], float | None],
@@ -548,6 +555,10 @@ def _fill_to_target(
     loss and wear. A quarter that only breaks even is not worth charging. The SoC at the start of a future day is unknown,
     so it is assumed empty: this may plan more quarters than needed, but charging always
     stops at the target (``engine/decision.py``).
+
+    ``charging_slot`` is the quarter that is already charging towards the target. It goes
+    first, whatever is still needed: otherwise every percent of SoC could drop it from the
+    plan and add it again. It must still be worth its price.
     """
     eff = max(settings.round_trip_efficiency, 0.01)
     pool = [
@@ -555,11 +566,13 @@ def _fill_to_target(
         for s in day_slots
         if not s.past and s.buy is not None and s.action is not Action.SELL and not is_blocked(s)
     ]
-    for slot in sorted(pool, key=lambda s: (s.buy, s.start)):
-        if need_kwh <= 0 and extra_quarters <= 0:
+    for slot in sorted(pool, key=lambda s: (s.start != charging_slot, s.buy, s.start)):
+        if need_kwh <= 0 and extra_quarters <= 0 and slot.start != charging_slot:
             return True
         assert slot.buy is not None
-        energy = charge_kwh(slot.buy)
+        # Only the rest of the running quarter can still charge.
+        left = (slot.end - max(slot.start, now)) / (slot.end - slot.start)
+        energy = charge_kwh(slot.buy) * left
         if energy <= 0:
             break
         if slot.action is Action.CHARGE:
