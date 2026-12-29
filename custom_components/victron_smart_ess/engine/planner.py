@@ -771,15 +771,13 @@ def _fill_ahead(
         return [level for _, level in points or []]
 
     def reached(at: list[float]) -> bool:
-        # Levels at the end of the charge quarters, in order.
-        ends = [
-            level for s, level in zip(window, at[1:], strict=False) if s.action is Action.CHARGE
-        ]
-        if until_full and soc >= target_soc:
-            return len(ends) >= extra_quarters  # already in the last phase
-        first = next(
-            (i for i, level in enumerate(ends) if level >= target_soc - SHORT_TOLERANCE), None
-        )
+        enough = target_soc - SHORT_TOLERANCE
+        charging = [i for i, s in enumerate(window) if s.action is Action.CHARGE]
+        if until_full and charging and at[charging[0]] >= enough:
+            # Still full when charging starts: every quarter belongs to the last phase.
+            return len(charging) >= extra_quarters
+        ends = [at[i + 1] for i in charging]
+        first = next((i for i, level in enumerate(ends) if level >= enough), None)
         return first is not None and len(ends) - first - 1 >= extra_quarters
 
     at = levels()

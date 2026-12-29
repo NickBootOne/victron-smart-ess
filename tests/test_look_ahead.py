@@ -219,6 +219,16 @@ def test_until_full_adds_the_last_phase_once():
     assert len(charges(plan(100.0, until_full=True, at=time(0, 0), day=TOMORROW))) == 3
 
 
+def test_until_full_counts_the_last_phase_after_recharging_what_the_house_used():
+    # 100 % in the evening, but the house uses some while waiting for the night.
+    p = plan(100.0, until_full=True)
+    assert charges(p, DAY) == []
+    ends = {end: level for end, level in p.soc_forecast}
+    levels = [ends[s.end] for s in charges(p, TOMORROW)]
+    first = next(i for i, level in enumerate(levels) if level >= 99.9)
+    assert first > 0 and len(levels) - first - 1 == 3
+
+
 def test_until_full_ignores_the_solar_target_and_an_unknown_forecast():
     for solar in ((0.0, 14.0), (0.0, None), (None, None)):
         p = plan(until_full=True, solar=solar)
