@@ -4,6 +4,21 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.25
+### Summary
+EN: With a 24-hour planning horizon, charging now waits for cheaper hours after midnight.
+NL: Met een planningshorizon van 24 uur wacht het laden nu op goedkopere uren na middernacht.
+### Highlights
+- 🌙 Charging towards the daily target picks the cheapest hours of the next 24 hours, not just of today
+- 🏠 It checks first that the battery can supply your house until then, and charges a little earlier if not
+### Changed
+- The setting *Planning horizon* now also applies to the charge target. With *calendar day* nothing changes.
+- Waiting only happens when your household use has been learned and the prices after midnight are known.
+### Fixed
+- On narrow phones a drop-down list in the settings no longer covers the name of the setting.
+### Safety
+- Waiting relies on your usual household use. The plan is recalculated all the time, so with higher use charging starts earlier.
+
 ## 2026.12.24
 ### Summary
 EN: Charging no longer starts and stops repeatedly within a quarter.

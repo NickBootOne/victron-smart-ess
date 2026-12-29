@@ -1,6 +1,6 @@
 [project]
 name = "victron-smart-ess"
-version = "2026.12.24"
+version = "2026.12.25"
 description = "Intelligent energy management for Home Assistant"
 license = "MIT"
 requires-python = ">=3.14"

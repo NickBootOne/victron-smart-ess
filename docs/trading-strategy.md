@@ -78,6 +78,19 @@ target  = max_charge_soc − surplus / battery_capacity × 100   (never below so
   charging towards the target has started is finished, so a change of 1 % cannot stop and
   restart it. Reaching the target, a safety check, the BMS, or a changed mode or manual
   block still ends it right away.
+- **Past midnight:** with the planning horizon on *next 24 hours* the target is planned over
+  the next 24 hours, as far as prices are known, instead of per day:
+  1. The cheapest quarters are added until the SoC forecast reaches the target. The forecast
+     includes the household use while waiting. The target is tomorrow's once tomorrow is
+     planned too, so a cheap evening leaves room for the sun of tomorrow.
+  2. Where the battery would reach its floor before that (including Victron's active minimum
+     SoC), the cheapest earlier quarter is added, if storing its energy costs less than what
+     the house would pay by then. The house uses that energy, so it may go above
+     tomorrow's target, up to the target of the day itself.
+
+  Every quarter in the window needs [learned household use](#learned-household-use). Without
+  it, or with *calendar day*, the target is planned per day. Without complete prices or a
+  solar forecast for tomorrow, the window ends at midnight.
 - **Sun expected** (summer): self-use charging stops at the lower target
   (`charge_target_reached`), so the solar surplus has room. The hysteresis gap
   (`max_charge_soc − restart_charge_soc`) applies below the lower target, but at most
@@ -174,7 +187,9 @@ With `consumption_planning` on (default) and a ready profile:
   that moment are checked. The cheapest one is dropped (`reserve_for_house`) when buying
   the energy back then costs more than it sold for (sell price − wear < buy price). This
   repeats until no sell is worth dropping. Manual sells are never changed.
-- Charge planning (how many quarters) still uses `charge_house_load_w`.
+- **Charge target:** with a 24-hour horizon the target can wait for
+  [cheaper quarters after midnight](#solar-aware-charging).
+- Otherwise charge planning (how many quarters) still uses `charge_house_load_w`.
 
 ## Strategies
 
