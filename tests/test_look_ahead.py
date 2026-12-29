@@ -139,6 +139,38 @@ def test_sunny_day_tomorrow_keeps_its_lower_target():
     assert max(level for _, level in p.soc_forecast) == pytest.approx(70.0, abs=0.1)
 
 
+def _limits_today(p):
+    return {s.charge_limit_soc for s in charges(p, DAY)}
+
+
+def test_cheap_evening_leaves_room_for_the_sun_of_tomorrow():
+    # Today 95 %, tomorrow 70 %: the evening is cheaper than the night, but stops at 70 %.
+    kw = {
+        "today": [0.36] * 87 + [0.17] * 9,
+        "tomorrow": [0.18] * 24 + [0.36] * 72,
+        "solar": (0.0, 14.0),
+        "load_w": 300.0,
+    }
+    assert _limits_today(plan(50.0, **kw)) == {70.0}
+    above = plan(75.0, **kw)
+    assert _limits_today(above) <= {70.0}
+    assert max(level for _, level in above.soc_forecast) <= 75.0
+
+
+def test_evening_may_charge_above_tomorrows_target_for_the_house():
+    # 3 kW empties the battery from 70 % before the night: the house pays 0.40 by then.
+    today = [0.36] * 56 + [0.17] * 8 + [0.40] * 32
+    kw = {"at": time(14, 0), "today": today, "solar": (0.0, 14.0), "load_w": 3000.0}
+    p = plan(60.0, **kw)
+    assert None in _limits_today(p)  # up to the 95 % of today
+    assert max(level for _, level in p.soc_forecast) > 75.0
+    # and a running quarter keeps that limit when the plan is made again
+    start = datetime.combine(DAY, time(14, 0), AMS).astimezone(UTC)
+    again = plan(72.0, **{**kw, "at": time(14, 5)}, charging_slot=start)
+    running = next(s for s in again.slots if s.start == start)
+    assert running.action is Action.CHARGE and running.charge_limit_soc is None
+
+
 def test_target_already_reached_today_is_not_raised_by_tomorrow():
     # Today stops at 70 %, tomorrow needs 95 %: today's quarters cannot add anything.
     p = plan(72.0, solar=(14.0, 0.0), today=[0.36] * 87 + [0.14001] * 9)

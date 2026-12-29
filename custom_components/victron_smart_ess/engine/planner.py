@@ -468,16 +468,19 @@ def build_plan(inp: PlanInput) -> Plan:
 
     if ahead is not None and inp.soc is not None:
 
-        def add_charge(slot: PlanSlot) -> None:
+        def day_limit(slot: PlanSlot) -> float:
+            return targets[slot.start.astimezone(tz).date()].soc
+
+        def add_charge(slot: PlanSlot, limit_soc: float) -> None:
+            slot.charge_limit_soc = limit_soc if limit_soc < settings.max_charge_soc else None
+            if slot.action is Action.CHARGE:
+                return  # already planned, only its limit changes
             slot.action = Action.CHARGE
             slot.rejected = [
                 r for r in slot.rejected if r not in ("margin_too_low", "no_future_value")
             ]
             slot.reasons.append("charge_target_fill")
             slot.power_w = charge_setpoint(slot.buy, settings, limits)
-            day_target = targets[slot.start.astimezone(tz).date()]
-            if day_target.lowered:
-                slot.charge_limit_soc = day_target.soc
 
         _fill_ahead(
             [s for s in slots if not s.past and s.start < ahead.end],
@@ -497,6 +500,7 @@ def build_plan(inp: PlanInput) -> Plan:
             ],
             charging_slot=inp.charging_slot,
             add=add_charge,
+            day_limit=day_limit,
             energy_value=fill_value,
             charge_kwh=charge_kwh,
             settings=settings,
@@ -697,7 +701,8 @@ def _fill_ahead(
     *,
     pool: list[PlanSlot],
     charging_slot: datetime | None,
-    add: Callable[[PlanSlot], None],
+    add: Callable[[PlanSlot, float], None],
+    day_limit: Callable[[PlanSlot], float],
     energy_value: Callable[[datetime, float], float | None],
     charge_kwh: Callable[[float], float],
     settings: Settings,
@@ -710,9 +715,12 @@ def _fill_ahead(
 
     1. The cheapest quarters are added until the SoC forecast, which includes the household
        use while waiting, reaches the target in a charge quarter. The price rule is the
-       same as in ``_fill_to_target``, and so is finishing the running quarter.
+       same as in ``_fill_to_target``, and so is finishing the running quarter. These
+       quarters stop at the target, also on a day with a higher one: that room is for the
+       sun of tomorrow.
     2. Where the battery would run empty before that, the cheapest earlier quarter is added
-       when storing its energy is cheaper than what the house would pay by then.
+       when storing its energy is cheaper than what the house would pay by then. The house
+       uses that energy, so only the limit of the day itself applies to it.
     """
     eff = max(settings.round_trip_efficiency, 0.01)
     wear, margin = settings.battery_wear_cost, settings.solar_fill_min_margin
@@ -741,8 +749,10 @@ def _fill_ahead(
         value = energy_value(slot.end, slot.buy or 0.0)
         if value is None or value < cost(slot):
             continue
-        add(slot)
-        left.remove(slot)
+        limit = min(target_soc, day_limit(slot))
+        add(slot, limit)
+        if limit >= day_limit(slot):
+            left.remove(slot)  # nothing more to gain from it below
         at = levels()
 
     # ------------------------------------------------ bridge to the cheap quarters
@@ -755,7 +765,7 @@ def _fill_ahead(
             index += 1
             continue
         # Energy stored before the battery was last full cannot last any longer.
-        full = max((i for i in range(index) if at[i + 1] >= target_soc), default=-1)
+        full = max((i for i in range(index) if at[i + 1] >= day_limit(window[i])), default=-1)
         earlier = [s for s in left if any(s is w for w in window[full + 1 : index])]
         best = min(earlier, key=lambda s: (s.buy or 0.0, s.start), default=None)
         if best is None or _bridge_value(window[index:], load, charge_kwh(best.buy or 0.0)) < cost(
@@ -763,7 +773,7 @@ def _fill_ahead(
         ):
             index += 1
             continue
-        add(best)
+        add(best, day_limit(best))
         left.remove(best)
         at = levels()
         index = 0

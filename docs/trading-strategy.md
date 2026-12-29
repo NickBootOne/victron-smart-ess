@@ -82,10 +82,11 @@ target  = max_charge_soc − surplus / battery_capacity × 100   (never below so
   the next 24 hours, as far as prices are known, instead of per day:
   1. The cheapest quarters are added until the SoC forecast reaches the target. The forecast
      includes the household use while waiting. The target is tomorrow's once tomorrow is
-     planned too.
+     planned too, so a cheap evening leaves room for the sun of tomorrow.
   2. Where the battery would reach its floor before that (including Victron's active minimum
      SoC), the cheapest earlier quarter is added, if storing its energy costs less than what
-     the house would pay by then.
+     the house would pay by then. The house uses that energy, so it may go above
+     tomorrow's target, up to the target of the day itself.
 
   Every quarter in the window needs [learned household use](#learned-household-use). Without
   it, or with *calendar day*, the target is planned per day. Without complete prices or a
