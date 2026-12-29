@@ -126,8 +126,11 @@ is really full: the maximum allowed charge current (CCL) drops to 0 A. The switc
   If the charge quarters end earlier, the switch stays on for the next ones.
 - **Planning:** the engine adds the cheapest quarters needed to reach 100 %, plus the
   quarters for the last phase, with the same price rule as the solar target
-  (`solar_fill_min_margin`). Tomorrow is only planned this way when today is not enough. If
-  prices give no reason to charge, nothing is added and the switch stays on.
+  (`solar_fill_min_margin`). With the planning horizon on *next 24 hours* these are the
+  cheapest quarters of the next 24 hours, under the same conditions as
+  [past midnight](#solar-aware-charging) above, but without needing a solar forecast.
+  Otherwise the plan is made per day, and tomorrow is only planned when today is not enough.
+  If prices give no reason to charge, nothing is added and the switch stays on.
 - **Last phase:** the time from a SoC of 99.5 % until the BMS reports full is measured at
   every full charge. It only counts when charging reached 99.5 % from below and was not
   interrupted (a pause, a lower SoC, the switch off or a restart discard it); the last 5

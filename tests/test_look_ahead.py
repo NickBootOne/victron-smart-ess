@@ -32,6 +32,8 @@ def plan(
     load_w=1000.0,
     overrides=None,
     charging_slot=None,
+    until_full=False,
+    taper=3,
     **kw,
 ):
     prices = day_slots(DAY, today) + (day_slots(TOMORROW, tomorrow) if tomorrow else [])
@@ -57,6 +59,8 @@ def plan(
                 {} if load_w is None else {p.start: Expected(load_w, load_w) for p in prices}
             ),
             charging_slot=charging_slot,
+            charge_until_full=until_full,
+            taper_quarters=taper,
         )
     )
 
@@ -192,3 +196,48 @@ def test_blocked_quarters_and_auto_charge_are_respected():
 
 def test_unknown_soc_plans_as_before():
     assert len(charges(plan(None), DAY)) == 9
+
+
+# ------------------------------------------------------------- charge until full
+
+
+def test_until_full_waits_for_cheaper_quarters_after_midnight():
+    p = plan(until_full=True)
+    assert charges(p, DAY) == []
+    night = charges(p, TOMORROW)
+    assert night and all(s.buy == 0.15 and s.charge_limit_soc is None for s in night)
+    assert max(level for _, level in p.soc_forecast) == 100.0
+    assert p.days[1].charge_target_reason == "until_full"
+    assert p.days[0].charge_target_reason != "until_full"  # nothing is charged today
+
+
+def test_until_full_adds_the_last_phase_once():
+    # Not planned as if the battery were empty: only what is needed, plus the last phase.
+    none, three = (charges(plan(until_full=True, taper=n)) for n in (0, 3))
+    assert len(three) == len(none) + 3
+    # In the last phase itself only those quarters are left.
+    assert len(charges(plan(100.0, until_full=True, at=time(0, 0), day=TOMORROW))) == 3
+
+
+def test_until_full_ignores_the_solar_target_and_an_unknown_forecast():
+    for solar in ((0.0, 14.0), (0.0, None), (None, None)):
+        p = plan(until_full=True, solar=solar)
+        assert charges(p, DAY) == [], solar
+        assert max(level for _, level in p.soc_forecast) == 100.0, solar
+    assert charges(plan(until_full=True, solar_charging=False), DAY) == []
+
+
+@pytest.mark.parametrize("kw", [{"horizon": Horizon.CALENDAR_DAY}, {"load_w": None}])
+def test_until_full_per_calendar_day_or_without_learned_use_starts_today(kw):
+    assert len(charges(plan(until_full=True, **kw), DAY)) == 9
+
+
+def test_until_full_still_uses_a_cheaper_evening():
+    p = plan(until_full=True, today=[0.36] * 87 + [0.15] * 9, tomorrow=[0.18] * 24 + [0.36] * 72)
+    assert len(charges(p, DAY)) == 9
+
+
+def test_until_full_finishes_the_running_quarter():
+    start = datetime.combine(DAY, EVENING, AMS).astimezone(UTC)
+    p = plan(until_full=True, at=time(21, 50), charging_slot=start)
+    assert [s.start for s in charges(p, DAY)] == [start]

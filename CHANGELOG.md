@@ -4,6 +4,16 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.27
+### Summary
+EN: *Charge until completely full* now also waits for cheaper hours after midnight.
+NL: *Laden tot echt vol* wacht nu ook op goedkopere uren na middernacht.
+### Fixed
+- With *Charge until completely full* on, charging started in the expensive evening hours although the night was cheaper. With a 24-hour planning horizon it now picks the cheapest hours of the next 24 hours.
+- The plan for tomorrow no longer assumes an empty battery when charging until completely full, so it contains fewer unnecessary quarters.
+### Safety
+- The battery can be full later than before, because charging waits for the cheapest hours. If you want it full sooner, use forced charging.
+
 ## 2026.12.26
 ### Summary
 EN: The switches on the Overview tab now clearly show which name they belong to.
