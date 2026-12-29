@@ -31,7 +31,8 @@ Algorithm (per calendar day, or one rolling 24 h window):
    charge power the BMS allows right now (``PlanInput.bms_charge_w``, see ``bms_cap``).
 6. Charge until full (optional, see ``engine/full_charge.py``): the first day that can
    still charge aims at 100 % plus the quarters for the last phase (learned from earlier
-   full charges), under the same price rule as step 5.
+   full charges), under the same price rule as step 5. With a rolling horizon it is
+   planned over the next 24 h in the same way as the target of step 5.
 7. Apply manual quarter overrides.
 8. Reserve for the house (balanced strategy, learned household use, see
    ``engine/consumption.py``): an automatic sell is dropped when the SoC forecast shows that
@@ -378,21 +379,26 @@ def build_plan(inp: PlanInput) -> Plan:
     # Days on which charging continues until full. Tomorrow only when today is not enough:
     # the switch turns itself off once the battery is full.
     full_days: set[date] = set()
-    if inp.charge_until_full:
+    load = inp.expected_load if settings.consumption_planning else {}
+    ahead: _Ahead | None = None
+    rolling_fill = can_fill and settings.horizon is Horizon.ROLLING
+    if inp.charge_until_full and rolling_fill:
+        ahead = _look_ahead_full(slots, inp, load)
+    if ahead is not None:
+        full_days = {today, tomorrow}
+    elif inp.charge_until_full:
         for day in (today, tomorrow):
             full_days.add(day)
             if can_fill and fill(day, 100.0, inp.taper_quarters):
                 break
 
-    load = inp.expected_load if settings.consumption_planning else {}
-    ahead: _Ahead | None = None
     if settings.solar_charging:
         targets = {
             d: charge_target(inp.solar_kwh.get(d), settings, limits) for d in (today, tomorrow)
         }
         if any(t.reason == "solar_unknown" for t in targets.values()):
             notes.append("solar_forecast_unavailable")
-        if can_fill and not full_days and settings.horizon is Horizon.ROLLING:
+        if rolling_fill and not full_days:
             ahead = _look_ahead(slots, targets, inp, load)
         if can_fill and ahead is None:
             for day, fill_target in targets.items():
@@ -434,11 +440,16 @@ def build_plan(inp: PlanInput) -> Plan:
             target.action = Action.IDLE
             target.rejected.append("manual_block")
 
-    for day in full_days:
-        if any(
+    def charges_on(day: date) -> bool:
+        return any(
             s.action is Action.CHARGE and not s.past and s.start.astimezone(tz).date() == day
             for s in slots
-        ):
+        )
+
+    own_targets = dict(targets)
+    for day in full_days:
+        # Looking ahead, the quarters are only added below.
+        if ahead is not None or charges_on(day):
             targets[day] = ChargeTarget(100.0, "until_full", inp.solar_kwh.get(day))
 
     for slot in slots:
@@ -508,7 +519,16 @@ def build_plan(inp: PlanInput) -> Plan:
             now=now,
             load=load,
             bms_w=bms_w,
+            until_full=inp.charge_until_full,
+            extra_quarters=inp.taper_quarters if inp.charge_until_full else 0,
         )
+        for day in full_days:
+            if charges_on(day):
+                continue
+            if day in own_targets:
+                targets[day] = own_targets[day]
+            else:
+                targets.pop(day, None)
 
     if load and strategy is Strategy.BALANCED and inp.soc is not None:
         _reserve_for_house(
@@ -656,6 +676,15 @@ class _Ahead:
     closed_days: frozenset[date]  # days whose own (lower) target is already reached
 
 
+def _look_ahead_full(
+    slots: list[PlanSlot], inp: PlanInput, load: dict[datetime, Expected]
+) -> _Ahead | None:
+    """As ``_look_ahead``, for charging until full: 100 % whatever the sun does."""
+    today = inp.now.astimezone(inp.tz).date()
+    full = ChargeTarget(100.0, "until_full")
+    return _look_ahead(slots, {today: full, today + timedelta(days=1): full}, inp, load)
+
+
 def _look_ahead(
     slots: list[PlanSlot],
     targets: dict[date, ChargeTarget],
@@ -710,6 +739,8 @@ def _fill_ahead(
     now: datetime,
     load: dict[datetime, Expected],
     bms_w: int | None,
+    until_full: bool = False,
+    extra_quarters: int = 0,
 ) -> None:
     """Plan charging towards the target over the next 24 h (issue #47).
 
@@ -721,7 +752,12 @@ def _fill_ahead(
     2. Where the battery would run empty before that, the cheapest earlier quarter is added
        when storing its energy is cheaper than what the house would pay by then. The house
        uses that energy, so only the limit of the day itself applies to it.
+
+    Charging ``until_full`` also needs ``extra_quarters`` that start at the target, without
+    a discharge in between, for the last phase in which the SoC already reads 100 %.
     """
+    # The switch stays on until the last phase is done, so every charge may go to 100 %.
+    level_settings = replace(settings, max_charge_soc=100.0) if until_full else settings
     eff = max(settings.round_trip_efficiency, 0.01)
     wear, margin = settings.battery_wear_cost, settings.solar_fill_min_margin
     left = sorted(pool, key=lambda s: (s.start != charging_slot, s.buy, s.start))
@@ -731,14 +767,21 @@ def _fill_ahead(
 
     def levels() -> list[float]:
         """SoC at the start of every quarter, and at the end of the last one."""
-        points = _soc_forecast(window, soc, settings, limits, now, bms_w=bms_w, load=load)
+        points = _soc_forecast(window, soc, level_settings, limits, now, bms_w=bms_w, load=load)
         return [level for _, level in points or []]
 
     def reached(at: list[float]) -> bool:
-        return any(
-            s.action is Action.CHARGE and level >= target_soc - SHORT_TOLERANCE
-            for s, level in zip(window, at[1:], strict=False)
-        )
+        enough = target_soc - SHORT_TOLERANCE
+        charging = [i for i, s in enumerate(window) if s.action is Action.CHARGE]
+        if extra_quarters <= 0:
+            return any(at[i + 1] >= enough for i in charging)
+        last_phase = 0
+        for i in charging:
+            # Only a quarter that starts full counts; after a discharge it starts again.
+            last_phase = last_phase + 1 if at[i] >= enough else 0
+            if last_phase >= extra_quarters:
+                return True
+        return False
 
     at = levels()
     if not at:
