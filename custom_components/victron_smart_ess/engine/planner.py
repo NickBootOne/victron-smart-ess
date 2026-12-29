@@ -753,9 +753,11 @@ def _fill_ahead(
        when storing its energy is cheaper than what the house would pay by then. The house
        uses that energy, so only the limit of the day itself applies to it.
 
-    Charging ``until_full`` also needs ``extra_quarters`` after the target is reached, for
-    the last phase in which the SoC already reads 100 %.
+    Charging ``until_full`` also needs ``extra_quarters`` that start at the target, without
+    a discharge in between, for the last phase in which the SoC already reads 100 %.
     """
+    # The switch stays on until the last phase is done, so every charge may go to 100 %.
+    level_settings = replace(settings, max_charge_soc=100.0) if until_full else settings
     eff = max(settings.round_trip_efficiency, 0.01)
     wear, margin = settings.battery_wear_cost, settings.solar_fill_min_margin
     left = sorted(pool, key=lambda s: (s.start != charging_slot, s.buy, s.start))
@@ -765,20 +767,21 @@ def _fill_ahead(
 
     def levels() -> list[float]:
         """SoC at the start of every quarter, and at the end of the last one."""
-        points = _soc_forecast(
-            window, soc, settings, limits, now, until_full=until_full, bms_w=bms_w, load=load
-        )
+        points = _soc_forecast(window, soc, level_settings, limits, now, bms_w=bms_w, load=load)
         return [level for _, level in points or []]
 
     def reached(at: list[float]) -> bool:
         enough = target_soc - SHORT_TOLERANCE
         charging = [i for i, s in enumerate(window) if s.action is Action.CHARGE]
-        if until_full and charging and at[charging[0]] >= enough:
-            # Still full when charging starts: every quarter belongs to the last phase.
-            return len(charging) >= extra_quarters
-        ends = [at[i + 1] for i in charging]
-        first = next((i for i, level in enumerate(ends) if level >= enough), None)
-        return first is not None and len(ends) - first - 1 >= extra_quarters
+        if extra_quarters <= 0:
+            return any(at[i + 1] >= enough for i in charging)
+        last_phase = 0
+        for i in charging:
+            # Only a quarter that starts full counts; after a discharge it starts again.
+            last_phase = last_phase + 1 if at[i] >= enough else 0
+            if last_phase >= extra_quarters:
+                return True
+        return False
 
     at = levels()
     if not at:

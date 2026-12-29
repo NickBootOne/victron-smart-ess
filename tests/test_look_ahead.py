@@ -223,10 +223,25 @@ def test_until_full_counts_the_last_phase_after_recharging_what_the_house_used()
     # 100 % in the evening, but the house uses some while waiting for the night.
     p = plan(100.0, until_full=True)
     assert charges(p, DAY) == []
-    ends = {end: level for end, level in p.soc_forecast}
-    levels = [ends[s.end] for s in charges(p, TOMORROW)]
-    first = next(i for i, level in enumerate(levels) if level >= 99.9)
-    assert first > 0 and len(levels) - first - 1 == 3
+    # Two quarters recharge it, then the three of the last phase follow.
+    assert _starts_full(p) == [False, False, True, True, True]
+
+
+def _starts_full(p):
+    """Per charge quarter whether the battery is full when it starts."""
+    levels = dict(p.soc_forecast)  # by the end of the quarter
+    return [levels.get(s.start, 0.0) >= 99.9 for s in charges(p)]
+
+
+def test_until_full_does_not_count_quarters_that_recharge_after_a_discharge():
+    # Two cheap quarters reach 100 %, the next cheap ones only come after a long discharge.
+    p = plan(
+        90.0,
+        until_full=True,
+        today=[0.36] * 87 + [0.15] * 2 + [0.18] * 7,
+        tomorrow=[0.36] * 40 + [0.16] * 8 + [0.36] * 48,
+    )
+    assert _starts_full(p)[: len(charges(p, DAY))].count(True) >= 3
 
 
 def test_until_full_ignores_the_solar_target_and_an_unknown_forecast():
