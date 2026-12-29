@@ -24,6 +24,9 @@ Algorithm (per calendar day, or one rolling 24 h window):
    cheapest quarters needed to reach the day's target are added when charging is not
    more expensive than buying later (self-use value); on a sunny day self-use charging
    stops at a lower SoC so the solar surplus has room.
+   With a rolling horizon and learned household use the target is planned over the next
+   24 h instead of per day, so it can wait for cheaper quarters after midnight
+   (``_fill_ahead``).
    Charge power per quarter is the charge setpoint minus the household use, capped by the
    charge power the BMS allows right now (``PlanInput.bms_charge_w``, see ``bms_cap``).
 6. Charge until full (optional, see ``engine/full_charge.py``): the first day that can
@@ -381,13 +384,17 @@ def build_plan(inp: PlanInput) -> Plan:
             if can_fill and fill(day, 100.0, inp.taper_quarters):
                 break
 
+    load = inp.expected_load if settings.consumption_planning else {}
+    ahead: _Ahead | None = None
     if settings.solar_charging:
         targets = {
             d: charge_target(inp.solar_kwh.get(d), settings, limits) for d in (today, tomorrow)
         }
         if any(t.reason == "solar_unknown" for t in targets.values()):
             notes.append("solar_forecast_unavailable")
-        if can_fill:
+        if can_fill and not full_days and settings.horizon is Horizon.ROLLING:
+            ahead = _look_ahead(slots, targets, inp, load)
+        if can_fill and ahead is None:
             for day, fill_target in targets.items():
                 if day in full_days or fill_target.reason == "solar_unknown":
                     continue  # unknown forecast: keep the normal, price-only plan
@@ -459,7 +466,46 @@ def build_plan(inp: PlanInput) -> Plan:
         else:
             slot.power_w = clamp_setpoint(settings.normal_setpoint_w, limits)
 
-    load = inp.expected_load if settings.consumption_planning else {}
+    if ahead is not None and inp.soc is not None:
+
+        def add_charge(slot: PlanSlot) -> None:
+            slot.action = Action.CHARGE
+            slot.rejected = [
+                r for r in slot.rejected if r not in ("margin_too_low", "no_future_value")
+            ]
+            slot.reasons.append("charge_target_fill")
+            slot.power_w = charge_setpoint(slot.buy, settings, limits)
+            day_target = targets[slot.start.astimezone(tz).date()]
+            if day_target.lowered:
+                slot.charge_limit_soc = day_target.soc
+
+        _fill_ahead(
+            [s for s in slots if not s.past and s.start < ahead.end],
+            inp.soc,
+            ahead.target_soc,
+            pool=[
+                s
+                for s in slots
+                if not s.past
+                and s.start < ahead.end
+                and s.start.astimezone(tz).date() not in ahead.closed_days
+                and s.buy is not None
+                and s.action is Action.IDLE
+                and s.override is None
+                and not blocked(s, Action.CHARGE)
+                and charge_kwh(s.buy) > 0
+            ],
+            charging_slot=inp.charging_slot,
+            add=add_charge,
+            energy_value=fill_value,
+            charge_kwh=charge_kwh,
+            settings=settings,
+            limits=limits,
+            now=now,
+            load=load,
+            bms_w=bms_w,
+        )
+
     if load and strategy is Strategy.BALANCED and inp.soc is not None:
         _reserve_for_house(
             slots,
@@ -595,6 +641,156 @@ def _fill_to_target(
         else:
             extra_quarters -= 1
     return need_kwh <= 0 and extra_quarters <= 0
+
+
+@dataclass(frozen=True, slots=True)
+class _Ahead:
+    """What the charge target is planned for with a rolling horizon."""
+
+    end: datetime
+    target_soc: float
+    closed_days: frozenset[date]  # days whose own (lower) target is already reached
+
+
+def _look_ahead(
+    slots: list[PlanSlot],
+    targets: dict[date, ChargeTarget],
+    inp: PlanInput,
+    load: dict[datetime, Expected],
+) -> _Ahead | None:
+    """The next 24 h as far as prices are known, or None to plan per calendar day.
+
+    Waiting for a cheaper quarter is only safe when the household use until then is known,
+    so every quarter needs an expected load. A day without a known solar forecast has no
+    target; then nothing is planned across midnight.
+    """
+    today = inp.now.astimezone(inp.tz).date()
+    tomorrow = today + timedelta(days=1)
+    if inp.soc is None or targets[today].reason == "solar_unknown":
+        return None
+    known = {d: 0 for d in (today, tomorrow)}
+    for slot in slots:
+        if slot.buy is not None:
+            known[slot.start.astimezone(inp.tz).date()] += 1
+    end = datetime.combine(tomorrow, time.min, inp.tz).astimezone(UTC)
+    target = targets[today]
+    if (
+        known[tomorrow] >= _expected_quarters(tomorrow, inp.tz)
+        and targets[tomorrow].reason != "solar_unknown"
+    ):
+        end = inp.now + timedelta(hours=24)
+        target = targets[tomorrow]
+    window = [s for s in slots if not s.past and s.start < end]
+    if not window or any(s.start not in load for s in window):
+        return None
+    # The day after a sunny day can have a higher target; do not plan it on the sunny day.
+    closed = frozenset(
+        {today} if targets[today].soc < target.soc and inp.soc >= targets[today].soc else ()
+    )
+    return _Ahead(end, target.soc, closed)
+
+
+def _fill_ahead(
+    window: list[PlanSlot],
+    soc: float,
+    target_soc: float,
+    *,
+    pool: list[PlanSlot],
+    charging_slot: datetime | None,
+    add: Callable[[PlanSlot], None],
+    energy_value: Callable[[datetime, float], float | None],
+    charge_kwh: Callable[[float], float],
+    settings: Settings,
+    limits: InstallationLimits,
+    now: datetime,
+    load: dict[datetime, Expected],
+    bms_w: int | None,
+) -> None:
+    """Plan charging towards the target over the next 24 h (issue #47).
+
+    1. The cheapest quarters are added until the SoC forecast, which includes the household
+       use while waiting, reaches the target in a charge quarter. The price rule is the
+       same as in ``_fill_to_target``, and so is finishing the running quarter.
+    2. Where the battery would run empty before that, the cheapest earlier quarter is added
+       when storing its energy is cheaper than what the house would pay by then.
+    """
+    eff = max(settings.round_trip_efficiency, 0.01)
+    wear, margin = settings.battery_wear_cost, settings.solar_fill_min_margin
+    left = sorted(pool, key=lambda s: (s.start != charging_slot, s.buy, s.start))
+
+    def cost(slot: PlanSlot) -> float:
+        return (slot.buy or 0.0) / eff + wear + margin
+
+    def levels() -> list[float]:
+        """SoC at the start of every quarter, and at the end of the last one."""
+        points = _soc_forecast(window, soc, settings, limits, now, bms_w=bms_w, load=load)
+        return [level for _, level in points or []]
+
+    def reached(at: list[float]) -> bool:
+        return any(
+            s.action is Action.CHARGE and level >= target_soc - SHORT_TOLERANCE
+            for s, level in zip(window, at[1:], strict=False)
+        )
+
+    at = levels()
+    if not at:
+        return
+    for slot in list(left):
+        if slot.start != charging_slot and reached(at):
+            break
+        value = energy_value(slot.end, slot.buy or 0.0)
+        if value is None or value < cost(slot):
+            continue
+        add(slot)
+        left.remove(slot)
+        at = levels()
+
+    # ------------------------------------------------ bridge to the cheap quarters
+    index = 0
+    while index < len(window):
+        short = window[index]
+        if short.action is Action.CHARGE or not _house_short(
+            short, at[index], load[short.start], settings=settings, limits=limits, now=now
+        ):
+            index += 1
+            continue
+        # Energy stored before the battery was last full cannot last any longer.
+        full = max((i for i in range(index) if at[i + 1] >= target_soc), default=-1)
+        earlier = [s for s in left if any(s is w for w in window[full + 1 : index])]
+        best = min(earlier, key=lambda s: (s.buy or 0.0, s.start), default=None)
+        if best is None or _bridge_value(window[index:], load, charge_kwh(best.buy or 0.0)) < cost(
+            best
+        ):
+            index += 1
+            continue
+        add(best)
+        left.remove(best)
+        at = levels()
+        index = 0
+
+
+def _bridge_value(
+    slots: list[PlanSlot], load: dict[datetime, Expected], energy_kwh: float
+) -> float:
+    """Average price of what ``energy_kwh`` replaces from the first of ``slots`` on.
+
+    First the house use up to the next charge quarter; whatever is left then saves charging
+    at the price of that quarter.
+    """
+    rest, saved = energy_kwh, 0.0
+    price = 0.0
+    for slot in slots:
+        price = slot.buy or 0.0
+        if slot.action is Action.CHARGE:
+            break
+        used = min(max(load[slot.start].net_w, 0.0) * QUARTER_H / 1000, rest)
+        saved += used * price
+        rest -= used
+        if rest <= 0:
+            break
+    else:
+        price = 0.0  # no charge follows: energy that is left has no known use
+    return (saved + rest * price) / energy_kwh
 
 
 def _replacement_costs(

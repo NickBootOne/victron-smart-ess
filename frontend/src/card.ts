@@ -1081,15 +1081,17 @@ export class VictronSmartEssCard extends LitElement {
     details.group summary::-webkit-details-marker { display: none; }
     details.group summary::after { content: "›"; font-size: 1.3em; line-height: 1; color: var(--secondary-text-color); transition: transform 0.2s; }
     details.group[open] summary::after { transform: rotate(90deg); }
-    .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 8px 0; border-top: 1px solid var(--divider-color); }
+    .field { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, auto); column-gap: 12px; row-gap: 2px; align-items: center; padding: 8px 0; border-top: 1px solid var(--divider-color); }
     .field .fhelp { grid-column: 1 / -1; }
-    .finput { justify-self: end; max-width: 60vw; }
-    .finput select { max-width: min(260px, 60vw); }
+    .finput { justify-self: end; min-width: 0; max-width: 100%; }
+    .finput select { max-width: min(260px, 100%); text-overflow: ellipsis; }
+    .finput input[type="text"] { max-width: 100%; box-sizing: border-box; }
     .field.col { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
     .flabel { font-size: 0.95em; }
     .fhelp-option { margin-top: 4px; color: var(--primary-text-color); }
     .fhelp { font-size: 0.78em; color: var(--secondary-text-color); }
-    .num { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .num { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .num input[type="number"] { flex: 0 1 90px; min-width: 0; }
     .unit { font-size: 0.8em; color: var(--secondary-text-color); }
     input[type="number"], input[type="text"], input[type="time"], select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
     input[type="number"] { width: 90px; }
