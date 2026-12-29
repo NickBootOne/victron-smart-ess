@@ -4,6 +4,13 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2026.12.26
+### Summary
+EN: The switches on the Overview tab now clearly show which name they belong to.
+NL: Bij de schakelaars op het tabblad Overzicht zie je nu duidelijk welke naam erbij hoort.
+### Fixed
+- On a wider screen, a switch was so close to the next name that *Automatic selling* could seem to be on when it was off. Every switch now has its own tile.
+
 ## 2026.12.25
 ### Summary
 EN: With a 24-hour planning horizon, charging now waits for cheaper hours after midnight.
