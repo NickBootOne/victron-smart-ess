@@ -1015,7 +1015,9 @@ export class VictronSmartEssCard extends LitElement {
     .modebar { display: flex; flex-wrap: wrap; gap: 1px; background: var(--divider-color); border: 1px solid var(--divider-color); border-radius: 10px; overflow: hidden; }
     .modebar button { flex: 1 1 auto; border: none; border-radius: 0; padding: 8px 10px; background: var(--ha-card-background, var(--card-background-color)); font-size: 0.85em; line-height: 1.2; white-space: nowrap; }
     .modebar button.active { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-    .switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
+    .switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 12px; }
+    /* A tile per switch: side by side, a switch would otherwise seem to belong to the next label. */
+    .switches .switch-row { padding: 8px 10px; border-radius: 8px; background: var(--secondary-background-color, rgba(127, 127, 127, 0.1)); }
     .switch-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 2px; cursor: pointer; }
     input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--disabled-color, #9e9e9e); position: relative; cursor: pointer; transition: background 0.2s; }
     input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
