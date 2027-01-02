@@ -20,5 +20,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/NickBootOne/victron-smart-ess/issues",
   "requirements": [],
-  "version": "2027.01.01"
+  "version": "2027.01.02"
 }

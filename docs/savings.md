@@ -52,6 +52,9 @@ as above, added up as plain cash flow (import cost minus feed-in revenue).
 - The table lists the periods, with the electricity cost without and with the battery.
   *Paid less* is the difference between those two; a negative amount means the battery made
   it more expensive. Tap a row to see its details above the table.
+- **Colors:** green means the battery was cheaper, red that using the grid directly would
+  have been cheaper. *Saved* is always colored. The cost difference only from seven days
+  of data: energy charged today for tomorrow would otherwise make today look bad.
 - **Total** adds up every recorded day and shows since when. The meter
   readings, the savings and the cost comparison can each have their own start date,
   because they were not added at the same time.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregateHistory, aggregateSavings, costLowerEur, reviewSlots, localDate, periodKey, priceScale, slotCategory, slotKey, yFor, floorText, limitRows } from "../src/format";
+import { aggregateHistory, aggregateSavings, costClass, costLowerEur, resultClass, reviewSlots, localDate, periodKey, priceScale, slotCategory, slotKey, yFor, floorText, limitRows } from "../src/format";
 import { STRINGS, CODES } from "../src/localize";
 import { SETTINGS, changePayload } from "../src/settings-schema";
 import type { PlanSlot } from "../src/types";
@@ -143,7 +143,7 @@ describe("aggregateSavings", () => {
     const cost = (without: number, withBattery: number) => ({ ...day(1), cost_without_eur: without, cost_with_eur: withBattery, cost_complete: true });
     const old = { ...day(1), cost_without_eur: null, cost_with_eur: null, cost_complete: false };
     const out = aggregateSavings({ "2026-12-01": old, "2026-12-02": cost(5, 3), "2026-12-03": cost(4, 4.5), "2026-11-30": day(1) }, "month");
-    expect(out.get("2026-12")?.cost).toEqual({ without_eur: 9, with_eur: 7.5, complete: false, partial: true, first: "2026-12-02" });
+    expect(out.get("2026-12")?.cost).toEqual({ without_eur: 9, with_eur: 7.5, complete: false, partial: true, first: "2026-12-02", days: 2 });
     expect(out.get("2026-11")?.cost).toBeNull();
     expect(aggregateSavings({ "2026-12-02": cost(5, 3) }, "day").get("2026-12-02")?.cost?.complete).toBe(true);
   });
@@ -161,7 +161,7 @@ describe("total over all days", () => {
     expect([...out.keys()]).toEqual(["total"]);
     expect(out.get("total")).toMatchObject({ net_eur: 4, first: "2026-12-30" });
     // The first and the running day are never whole days; that is not a gap.
-    expect(out.get("total")?.cost).toEqual({ without_eur: 10, with_eur: 8, complete: true, partial: false, first: "2026-12-31" });
+    expect(out.get("total")?.cost).toEqual({ without_eur: 10, with_eur: 8, complete: true, partial: false, first: "2026-12-31", days: 3 });
     expect(aggregateHistory({ "2026-12-31": { a: 1 }, "2027-01-01": { a: 2 } }, "total")).toEqual([{ key: "total", values: { a: 3 } }]);
   });
 
@@ -184,6 +184,21 @@ describe("total over all days", () => {
   it("shows a difference that matches the rounded amounts", () => {
     expect(costLowerEur({ without_eur: 1.234, with_eur: 0.235 })).toBe(0.99);
     expect(costLowerEur({ without_eur: 1, with_eur: 1.5 })).toBe(-0.5);
+  });
+});
+
+describe("result colors", () => {
+  it("follows the amount as it is shown", () => {
+    expect([0.01, 0.004, 0, -0.004, -0.01].map(resultClass)).toEqual(["pos", "", "", "", "neg"]);
+  });
+
+  it("colors the cost difference only from seven days of data", () => {
+    const cost = (days: number, with_eur: number) => ({ without_eur: 5, with_eur, complete: true, partial: false, first: "2027-01-01", days });
+    expect(costClass(cost(1, 9))).toBe("");
+    expect(costClass(cost(6, 9))).toBe("");
+    expect(costClass(cost(7, 9))).toBe("neg");
+    expect(costClass(cost(7, 4))).toBe("pos");
+    expect(costClass(cost(31, 5))).toBe("");
   });
 });
 

@@ -4,6 +4,14 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2027.01.02
+### Summary
+EN: The History tab now shows in green or red whether the battery was cheaper than the grid.
+NL: Het tabblad Historie toont nu in groen of rood of de accu voordeliger was dan het net.
+### Added
+- *Saved* is green when the battery was cheaper, and red when using the grid directly would have been cheaper.
+- The difference in electricity cost gets the same colors from seven days of data. On a single day it stays neutral, because energy charged for the next day already counts as cost.
+
 ## 2027.01.01
 ### Summary
 EN: The History tab now shows what the battery saved in total and lets you look back at every period.
