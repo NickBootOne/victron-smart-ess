@@ -252,7 +252,7 @@ export interface PeriodSavings {
   net_eur: number;
   complete: boolean;
   /** Cost over the compared days, null when none; partial: some tracked days are missing. */
-  cost: { with_eur: number; without_eur: number; complete: boolean; partial: boolean; first: string } | null;
+  cost: { with_eur: number; without_eur: number; complete: boolean; partial: boolean; first: string; days: number } | null;
   /** First day with savings data. */
   first: string;
 }
@@ -260,6 +260,20 @@ export interface PeriodSavings {
 /** Euros the battery lowered the electricity cost, from the amounts as they are shown. */
 export function costLowerEur(cost: { with_eur: number; without_eur: number }): number {
   return (Math.round(cost.without_eur * 100) - Math.round(cost.with_eur * 100)) / 100;
+}
+
+/** Color class of an amount as it is shown: green when the battery was cheaper, red when the grid was. */
+export function resultClass(eur: number): "pos" | "neg" | "" {
+  const cents = Math.round(eur * 100);
+  return cents > 0 ? "pos" : cents < 0 ? "neg" : "";
+}
+
+/**
+ * Color class of the cost difference. Energy charged today and used tomorrow already counts
+ * as cost today, so fewer than seven days say nothing about the battery and stay neutral.
+ */
+export function costClass(cost: NonNullable<PeriodSavings["cost"]>): "pos" | "neg" | "" {
+  return cost.days < 7 ? "" : resultClass(costLowerEur(cost));
 }
 
 /** Battery savings per period; a period is complete only when every day is. ``today`` is the running day. */
@@ -282,7 +296,8 @@ export function aggregateSavings(
     b.net_eur += s.net_eur;
     b.complete = b.complete && s.complete;
     if (s.cost_with_eur != null && s.cost_without_eur != null) {
-      b.cost ??= { with_eur: 0, without_eur: 0, complete: true, partial: false, first: day };
+      b.cost ??= { with_eur: 0, without_eur: 0, complete: true, partial: false, first: day, days: 0 };
+      b.cost.days += 1;
       if (day < b.cost.first) b.cost.first = day;
       b.cost.with_eur += s.cost_with_eur;
       b.cost.without_eur += s.cost_without_eur;

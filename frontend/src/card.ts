@@ -10,7 +10,7 @@ import { renderChart } from "./chart";
 import "./editor";
 import { ROLE_NAMES } from "./role-names";
 import {
-  aggregateHistory, aggregateSavings, costLowerEur, periodKey, reviewSlots, type PeriodSavings,
+  aggregateHistory, aggregateSavings, costClass, costLowerEur, periodKey, resultClass, reviewSlots, type PeriodSavings,
   fmtDateTime,
   fmtEuro,
   fmtLongDate,
@@ -797,12 +797,12 @@ export class VictronSmartEssCard extends LitElement {
     const saved = (key: string) => {
       const s = savings.get(key);
       const mark = s && !s.complete && key !== current;
-      return s ? html`${fmtFixed(s.net_eur, 2, this.loc)}${mark ? html`<span class="muted">*</span>` : nothing}` : html`<span class="muted">–</span>`;
+      return s ? html`<span class=${resultClass(s.net_eur)}>${fmtFixed(s.net_eur, 2, this.loc)}</span>${mark ? html`<span class="muted">*</span>` : nothing}` : html`<span class="muted">–</span>`;
     };
-    const cost = (key: string, value: (c: NonNullable<PeriodSavings["cost"]>) => number) => {
+    const cost = (key: string, value: (c: NonNullable<PeriodSavings["cost"]>) => number, color = false) => {
       const c = savings.get(key)?.cost;
       const mark = c && (c.partial || (!c.complete && key !== current));
-      return c ? html`${fmtFixed(value(c), 2, this.loc)}${mark ? html`<span class="muted">*</span>` : nothing}` : html`<span class="muted">–</span>`;
+      return c ? html`<span class=${color ? costClass(c) : ""}>${fmtFixed(value(c), 2, this.loc)}</span>${mark ? html`<span class="muted">*</span>` : nothing}` : html`<span class="muted">–</span>`;
     };
     const cycles = (v: Record<string, number>) => (capacity ? fmtNumber((v.battery_discharged_kwh ?? 0) / capacity, 2, "", this.loc) : "–");
     return html`
@@ -842,7 +842,7 @@ export class VictronSmartEssCard extends LitElement {
                     <td class="sticky"><button class="link" aria-pressed=${row.key === selected.key ? "true" : "false"}>${title(row.key)}</button></td>
                     <td>${cost(row.key, (c) => c.without_eur)}</td>
                     <td>${cost(row.key, (c) => c.with_eur)}</td>
-                    <td>${cost(row.key, costLowerEur)}</td>
+                    <td>${cost(row.key, costLowerEur, true)}</td>
                     <td>${saved(row.key)}</td>
                     ${cols.map((c) => html`<td>${fmtFixed(row.values[c.key] ?? 0, c.digits, this.loc)}</td>`)}
                     <td>${cycles(row.values)}</td></tr>`,
@@ -878,7 +878,7 @@ export class VictronSmartEssCard extends LitElement {
       <h3>${this.tr("savings.title")} · ${period}${total && s ? this._since(s.first) : nothing}</h3>
       ${s
         ? html`<div class="grid flow">
-            ${this._metric(this.tr("savings.net"), fmtEuro(s.net_eur, this.loc), "calc")}
+            ${this._metric(this.tr("savings.net"), fmtEuro(s.net_eur, this.loc), `calc ${resultClass(s.net_eur)}`)}
             ${this._metric(this.tr("savings.trading"), fmtEuro(s.trading_eur, this.loc), "calc")}
             ${this._metric(this.tr("savings.self_use"), fmtEuro(s.self_use_eur, this.loc), "calc")}
             ${this._metric(this.tr("savings.wear"), fmtEuro(-s.wear_eur, this.loc), "calc")}
@@ -886,6 +886,7 @@ export class VictronSmartEssCard extends LitElement {
           ${this._costComparison(s, running, total)}
           ${running && !(total && !s.complete) ? html`<div class="muted small">${this.tr("savings.so_far")}</div>` : s.complete ? nothing : html`<div class="muted small">* ${this.tr("savings.incomplete")}</div>`}`
         : html`<div class="muted small">${this.tr("savings.none")}</div>`}
+      ${s ? html`<div class="muted small">${this.tr("savings.colors")}</div>` : nothing}
       <details class="explain"><summary class="muted small">${this.tr("savings.how")}</summary>
         <div class="muted small">${this.tr("savings.method")}</div>
         <div class="muted small">${this.tr("cost.method")}</div></details>
@@ -902,7 +903,7 @@ export class VictronSmartEssCard extends LitElement {
     return html`<div class="rows compare">
         ${this._row(this.tr("cost.without"), fmtEuro(s.cost.without_eur, this.loc))}
         ${this._row(this.tr("cost.with"), fmtEuro(s.cost.with_eur, this.loc))}
-        ${this._row(this.tr("cost.difference"), html`<b>${text}</b>`)}
+        ${this._row(this.tr("cost.difference"), html`<b class=${costClass(s.cost)}>${text}</b>`)}
       </div>
       ${total ? html`<div class="muted small">${this.tr("cost.since").replace("{date}", fmtLongDate(s.cost.first, this.loc))}</div>` : nothing}
       ${s.cost.partial || ((total || !running) && !s.cost.complete) ? html`<div class="muted small">* ${this.tr("cost.incomplete")}</div>` : nothing}`;
@@ -1147,6 +1148,8 @@ export class VictronSmartEssCard extends LitElement {
     table.history th { font-weight: 500; vertical-align: bottom; white-space: normal; }
     table.history th .unit { display: block; font-weight: 400; }
     table.history .sticky { text-align: left; position: sticky; left: 0; background: var(--ha-card-background, var(--card-background-color)); }
+    .pos, .metric.pos .value { color: var(--vse-charge); }
+    .neg, .metric.neg .value { color: var(--error-color, #c62828); }
     table.history tbody tr { cursor: pointer; }
     table.history tr.selected td { background: color-mix(in srgb, var(--primary-color) 15%, var(--ha-card-background, var(--card-background-color))); }
     table.history button.link { border: 0; border-radius: 0; background: none; padding: 0; font-size: 1em; white-space: nowrap; text-decoration: underline dotted; }
