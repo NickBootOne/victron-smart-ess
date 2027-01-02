@@ -10,10 +10,11 @@ import { renderChart } from "./chart";
 import "./editor";
 import { ROLE_NAMES } from "./role-names";
 import {
-  aggregateHistory, aggregateSavings, periodKey, reviewSlots, type PeriodSavings,
+  aggregateHistory, aggregateSavings, costLowerEur, periodKey, reviewSlots, type PeriodSavings,
   fmtDateTime,
   fmtEuro,
   fmtLongDate,
+  fmtFixed,
   fmtPeriodKey,
   fmtQuarters,
   floorText,
@@ -36,6 +37,7 @@ import type { DaySummary, CardConfig, HomeAssistant, PlanSlot, ReviewDay, Review
 import { VERSION } from "./version";
 
 type Tab = "overview" | "planning" | "settings" | "history" | "diagnostics";
+const HISTORY_ROWS = 14;
 const TABS: Tab[] = ["overview", "planning", "settings", "history", "diagnostics"];
 const DOMAIN = "victron_smart_ess";
 const BATTERY_LIFE_DOCS =
@@ -53,6 +55,8 @@ export class VictronSmartEssCard extends LitElement {
     _error: { state: true },
     _message: { state: true },
     _period: { state: true },
+    _periodKey: { state: true },
+    _periodRows: { state: true },
     _width: { state: true },
   };
 
@@ -67,6 +71,9 @@ export class VictronSmartEssCard extends LitElement {
   private _error: string | null = null;
   private _message: string | null = null;
   private _period: Period = "day";
+  /** Selected row in the history table; the latest period when null. */
+  private _periodKey: string | null = null;
+  private _periodRows = HISTORY_ROWS;
   private _width = 0;
   private _resize?: ResizeObserver;
   private _unsub?: Promise<() => void>;
@@ -768,7 +775,8 @@ export class VictronSmartEssCard extends LitElement {
 
   // ---------------------------------------------------------------- history
   private _renderHistory(d: Snapshot): TemplateResult {
-    const rows = aggregateHistory(d.history?.days ?? {}, this._period).slice(-14).reverse();
+    const rows = aggregateHistory(d.history?.days ?? {}, this._period).reverse();
+    const shown = rows.slice(0, this._periodRows);
     const capacity = d.limits.battery_capacity_kwh || 0;
     const cols: { key: string; label: string; unit: string; digits: number; kind: "measured" | "calc" }[] = [
       { key: "grid_import_kwh", label: "hist.import", unit: "kWh", digits: 1, kind: "measured" },
@@ -778,60 +786,89 @@ export class VictronSmartEssCard extends LitElement {
       { key: "import_cost_eur", label: "hist.cost", unit: "€", digits: 2, kind: "calc" },
       { key: "export_revenue_eur", label: "hist.revenue", unit: "€", digits: 2, kind: "calc" },
     ];
-    const latest = rows[0];
+    const selected = rows.find((r) => r.key === this._periodKey) ?? rows[0];
+    const isTotal = this._period === "total";
+    const start = isTotal ? Object.keys(d.history?.days ?? {}).sort()[0] : undefined;
+    const title = (key: string) => (isTotal ? this.tr("period.total") : fmtPeriodKey(key, this._period, this.loc));
     const savings = aggregateSavings(d.history?.savings ?? {}, this._period);
     // The running period is never complete yet; that is not a gap in the data.
     const current = d.now ? periodKey(localDate(d.now, d.time_zone), this._period) : "";
     const saved = (key: string) => {
       const s = savings.get(key);
       const mark = s && !s.complete && key !== current;
-      return s ? html`${fmtNumber(s.net_eur, 2, "", this.loc)}${mark ? html`<span class="muted">*</span>` : nothing}` : html`<span class="muted">–</span>`;
+      return s ? html`${fmtFixed(s.net_eur, 2, this.loc)}${mark ? html`<span class="muted">*</span>` : nothing}` : html`<span class="muted">–</span>`;
+    };
+    const cost = (key: string, value: (c: NonNullable<PeriodSavings["cost"]>) => number) => {
+      const c = savings.get(key)?.cost;
+      const mark = c && (c.partial || (!c.complete && key !== current));
+      return c ? html`${fmtFixed(value(c), 2, this.loc)}${mark ? html`<span class="muted">*</span>` : nothing}` : html`<span class="muted">–</span>`;
     };
     const cycles = (v: Record<string, number>) => (capacity ? fmtNumber((v.battery_discharged_kwh ?? 0) / capacity, 2, "", this.loc) : "–");
     return html`
-      <div class="segmented">
-        ${(["day", "week", "month", "year"] as Period[]).map(
-          (p) => html`<button class=${this._period === p ? "active" : ""} @click=${() => (this._period = p)}>${this.tr(`period.${p}`)}</button>`,
+      <div class="segmented days">
+        ${(["day", "week", "month", "year", "total"] as Period[]).map(
+          (p) => html`<button class=${this._period === p ? "active" : ""} @click=${() => this._setPeriod(p)}>${this.tr(`period.${p}`)}</button>`,
         )}
       </div>
       ${rows.length
-        ? html`<section>
-              <h3>${fmtPeriodKey(latest.key, this._period, this.loc)}</h3>
+        ? html`<section class="period-detail">
+              <h3>${title(selected.key)}${start ? html` <span class="muted small">${this.tr("hist.since").replace("{date}", fmtLongDate(start, this.loc))}</span>` : nothing}</h3>
               <div class="grid flow">
                 ${cols.map((c) =>
                   this._metric(
                     `${this.tr(c.label)}`,
-                    c.unit === "€" ? fmtEuro(latest.values[c.key] ?? 0, this.loc) : fmtNumber(latest.values[c.key] ?? 0, c.digits, c.unit, this.loc),
+                    c.unit === "€" ? fmtEuro(selected.values[c.key] ?? 0, this.loc) : fmtNumber(selected.values[c.key] ?? 0, c.digits, c.unit, this.loc),
                     c.kind,
                   ),
                 )}
-                ${this._metric(this.tr("hist.cycles"), cycles(latest.values), "calc")}
+                ${this._metric(this.tr("hist.cycles"), cycles(selected.values), "calc")}
               </div>
             </section>
-            ${this._savingsSection(savings.get(latest.key), fmtPeriodKey(latest.key, this._period, this.loc), latest.key === current)}
-            <div class="table-wrap"><table class="history">
+            ${this._savingsSection(savings.get(selected.key), title(selected.key), selected.key === current, isTotal)}
+            ${isTotal ? nothing : html`<div class="muted small">${this.tr("hist.tap")}</div><div class="table-wrap"><table class="history">
               <thead>
                 <tr><th class="sticky">${this.tr("hist.period")}</th>
+                  <th class="calc">${this.tr("hist.without")}<span class="unit">€</span></th>
+                  <th class="calc">${this.tr("hist.with")}<span class="unit">€</span></th>
+                  <th class="calc">${this.tr("hist.lower")}<span class="unit">€</span></th>
+                  <th class="calc">${this.tr("hist.saved")}<span class="unit">€</span></th>
                   ${cols.map((c) => html`<th class=${c.kind}>${this.tr(c.label)}<span class="unit">${c.unit}</span></th>`)}
-                  <th class="calc">${this.tr("hist.cycles")}</th>
-                  <th class="calc">${this.tr("hist.saved")}<span class="unit">€</span></th></tr>
+                  <th class="calc">${this.tr("hist.cycles")}</th></tr>
               </thead>
               <tbody>
-                ${rows.map(
-                  (row) => html`<tr><td class="sticky">${fmtPeriodKey(row.key, this._period, this.loc)}</td>
-                    ${cols.map((c) => html`<td>${fmtNumber(row.values[c.key], c.digits, "", this.loc)}</td>`)}
-                    <td>${cycles(row.values)}</td>
-                    <td>${saved(row.key)}</td></tr>`,
+                ${shown.map(
+                  (row) => html`<tr class=${row.key === selected.key ? "selected" : ""} @click=${() => this._selectPeriod(row.key)}>
+                    <td class="sticky"><button class="link" aria-pressed=${row.key === selected.key ? "true" : "false"}>${title(row.key)}</button></td>
+                    <td>${cost(row.key, (c) => c.without_eur)}</td>
+                    <td>${cost(row.key, (c) => c.with_eur)}</td>
+                    <td>${cost(row.key, costLowerEur)}</td>
+                    <td>${saved(row.key)}</td>
+                    ${cols.map((c) => html`<td>${fmtFixed(row.values[c.key] ?? 0, c.digits, this.loc)}</td>`)}
+                    <td>${cycles(row.values)}</td></tr>`,
                 )}
               </tbody></table></div>
-            <div class="legend"><span><i class="sw measured"></i>${this.tr("history.measured")}</span><span><i class="sw calc"></i>${this.tr("history.calculated")}</span></div>`
+            ${rows.length > shown.length ? html`<div class="actions"><button @click=${() => (this._periodRows += HISTORY_ROWS)}>${this.tr("hist.more")}</button></div>` : nothing}
+            <div class="legend"><span><i class="sw measured"></i>${this.tr("history.measured")}</span><span><i class="sw calc"></i>${this.tr("history.calculated")}</span></div>`}`
         : html`<div class="muted pad">${this.tr("history.empty")}</div>`}
       <div class="note info">${this.tr("history.note")}</div>
     `;
   }
 
-  /** Calculated battery savings for the latest period, with how it is calculated. */
-  private _savingsSection(s: PeriodSavings | undefined, period: string, running: boolean): TemplateResult {
+  private _setPeriod(period: Period): void {
+    this._period = period;
+    this._periodKey = null;
+    this._periodRows = HISTORY_ROWS;
+  }
+
+  /** Show the details of a table row, which are above the table. */
+  private async _selectPeriod(key: string): Promise<void> {
+    this._periodKey = key;
+    await this.updateComplete;
+    this.renderRoot.querySelector(".period-detail")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  /** Calculated battery savings for the selected period, with how it is calculated. */
+  private _savingsSection(s: PeriodSavings | undefined, period: string, running: boolean, total: boolean): TemplateResult {
     return html`<section>
       <h3>${this.tr("savings.title")} · ${period}</h3>
       ${s
@@ -841,8 +878,8 @@ export class VictronSmartEssCard extends LitElement {
             ${this._metric(this.tr("savings.self_use"), fmtEuro(s.self_use_eur, this.loc), "calc")}
             ${this._metric(this.tr("savings.wear"), fmtEuro(-s.wear_eur, this.loc), "calc")}
           </div>
-          ${this._costComparison(s, running)}
-          ${running ? html`<div class="muted small">${this.tr("savings.so_far")}</div>` : s.complete ? nothing : html`<div class="muted small">* ${this.tr("savings.incomplete")}</div>`}`
+          ${this._costComparison(s, running, total)}
+          ${running && !(total && !s.complete) ? html`<div class="muted small">${this.tr("savings.so_far")}</div>` : s.complete ? nothing : html`<div class="muted small">* ${this.tr("savings.incomplete")}</div>`}`
         : html`<div class="muted small">${this.tr("savings.none")}</div>`}
       <details class="explain"><summary class="muted small">${this.tr("savings.how")}</summary>
         <div class="muted small">${this.tr("savings.method")}</div>
@@ -851,11 +888,10 @@ export class VictronSmartEssCard extends LitElement {
   }
 
   /** Electricity cost of the period without and with the battery, and the difference. */
-  private _costComparison(s: PeriodSavings, running: boolean): TemplateResult {
+  private _costComparison(s: PeriodSavings, running: boolean, total: boolean): TemplateResult {
     if (!s.cost) return html`<div class="muted small">${this.tr("cost.none")}</div>`;
     // From the rounded amounts, so the difference matches the two rows above it.
-    const cents = (v: number): number => Math.round(v * 100);
-    const lower = (cents(s.cost.without_eur) - cents(s.cost.with_eur)) / 100;
+    const lower = costLowerEur(s.cost);
     const amount = fmtEuro(Math.abs(lower), this.loc);
     const text = lower === 0 ? amount : this.tr(lower > 0 ? "cost.lower" : "cost.higher").replace("{amount}", amount);
     return html`<div class="rows compare">
@@ -863,7 +899,8 @@ export class VictronSmartEssCard extends LitElement {
         ${this._row(this.tr("cost.with"), fmtEuro(s.cost.with_eur, this.loc))}
         ${this._row(this.tr("cost.difference"), html`<b>${text}</b>`)}
       </div>
-      ${s.cost.partial || (!running && !s.cost.complete) ? html`<div class="muted small">${this.tr("cost.incomplete")}</div>` : nothing}`;
+      ${total ? html`<div class="muted small">${this.tr("cost.since").replace("{date}", fmtLongDate(s.cost.first, this.loc))}</div>` : nothing}
+      ${s.cost.partial || ((total || !running) && !s.cost.complete) ? html`<div class="muted small">* ${this.tr("cost.incomplete")}</div>` : nothing}`;
   }
 
   // ------------------------------------------------------------ diagnostics
@@ -1102,9 +1139,13 @@ export class VictronSmartEssCard extends LitElement {
     table { border-collapse: collapse; width: 100%; font-size: 0.85em; }
     th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--divider-color); }
     table.history th, table.history td { text-align: right; white-space: nowrap; }
-    table.history th { font-weight: 500; vertical-align: bottom; }
+    table.history th { font-weight: 500; vertical-align: bottom; white-space: normal; }
     table.history th .unit { display: block; font-weight: 400; }
     table.history .sticky { text-align: left; position: sticky; left: 0; background: var(--ha-card-background, var(--card-background-color)); }
+    table.history tbody tr { cursor: pointer; }
+    table.history tr.selected td { background: color-mix(in srgb, var(--primary-color) 15%, var(--ha-card-background, var(--card-background-color))); }
+    table.history button.link { border: 0; border-radius: 0; background: none; padding: 0; font-size: 1em; white-space: nowrap; text-decoration: underline dotted; }
+    .period-detail { scroll-margin-top: 72px; }
     .rows { display: flex; flex-direction: column; }
     .rows > * + * { border-top: 1px solid var(--divider-color); }
     .rv { text-align: right; min-width: 0; overflow-wrap: anywhere; }
