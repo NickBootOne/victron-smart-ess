@@ -790,9 +790,10 @@ export class VictronSmartEssCard extends LitElement {
     const isTotal = this._period === "total";
     const start = isTotal ? Object.keys(d.history?.days ?? {}).sort()[0] : undefined;
     const title = (key: string) => (isTotal ? this.tr("period.total") : fmtPeriodKey(key, this._period, this.loc));
-    const savings = aggregateSavings(d.history?.savings ?? {}, this._period);
+    const today = d.now ? localDate(d.now, d.time_zone) : "";
+    const savings = aggregateSavings(d.history?.savings ?? {}, this._period, today);
     // The running period is never complete yet; that is not a gap in the data.
-    const current = d.now ? periodKey(localDate(d.now, d.time_zone), this._period) : "";
+    const current = today ? periodKey(today, this._period) : "";
     const saved = (key: string) => {
       const s = savings.get(key);
       const mark = s && !s.complete && key !== current;
@@ -812,7 +813,7 @@ export class VictronSmartEssCard extends LitElement {
       </div>
       ${rows.length
         ? html`<section class="period-detail">
-              <h3>${title(selected.key)}${start ? html` <span class="muted small">${this.tr("hist.since").replace("{date}", fmtLongDate(start, this.loc))}</span>` : nothing}</h3>
+              <h3>${title(selected.key)}${start ? this._since(start) : nothing}</h3>
               <div class="grid flow">
                 ${cols.map((c) =>
                   this._metric(
@@ -854,6 +855,10 @@ export class VictronSmartEssCard extends LitElement {
     `;
   }
 
+  private _since(day: string): TemplateResult {
+    return html` <span class="muted small">${this.tr("hist.since").replace("{date}", fmtLongDate(day, this.loc))}</span>`;
+  }
+
   private _setPeriod(period: Period): void {
     this._period = period;
     this._periodKey = null;
@@ -870,7 +875,7 @@ export class VictronSmartEssCard extends LitElement {
   /** Calculated battery savings for the selected period, with how it is calculated. */
   private _savingsSection(s: PeriodSavings | undefined, period: string, running: boolean, total: boolean): TemplateResult {
     return html`<section>
-      <h3>${this.tr("savings.title")} · ${period}</h3>
+      <h3>${this.tr("savings.title")} · ${period}${total && s ? this._since(s.first) : nothing}</h3>
       ${s
         ? html`<div class="grid flow">
             ${this._metric(this.tr("savings.net"), fmtEuro(s.net_eur, this.loc), "calc")}

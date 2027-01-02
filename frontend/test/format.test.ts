@@ -157,7 +157,7 @@ describe("total over all days", () => {
 
   it("adds every year together and knows the start dates", () => {
     const days = { "2026-12-30": day(null, null, false), "2026-12-31": day(5, 3, false), "2027-01-01": day(4, 4.5), "2027-01-02": day(1, 0.5, false) };
-    const out = aggregateSavings(days, "total");
+    const out = aggregateSavings(days, "total", "2027-01-02");
     expect([...out.keys()]).toEqual(["total"]);
     expect(out.get("total")).toMatchObject({ net_eur: 4, first: "2026-12-30" });
     // The first and the running day are never whole days; that is not a gap.
@@ -170,6 +170,15 @@ describe("total over all days", () => {
     expect(missing).toMatchObject({ complete: false, cost: { complete: false } });
     const partly = aggregateSavings({ "2026-12-31": day(5, 3), "2027-01-01": day(2, 1, false), "2027-01-02": day(1, 1) }, "total").get("total");
     expect(partly).toMatchObject({ complete: false, cost: { complete: false } });
+  });
+
+  it("only leaves out the running day, not an incomplete last day", () => {
+    const days = { "2026-12-31": day(5, 3), "2027-01-01": day(2, 1, false) };
+    const total = (today: string) => aggregateSavings(days, "total", today).get("total");
+    expect(total("2027-01-01")).toMatchObject({ complete: true, cost: { complete: true } });
+    expect(total("2027-01-02")).toMatchObject({ complete: false, cost: { complete: false } });
+    // Nothing recorded since: the days until today are a gap too.
+    expect(aggregateSavings({ "2026-12-31": day(5, 3) }, "total", "2027-01-02").get("total")?.complete).toBe(false);
   });
 
   it("shows a difference that matches the rounded amounts", () => {

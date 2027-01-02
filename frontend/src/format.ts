@@ -262,10 +262,11 @@ export function costLowerEur(cost: { with_eur: number; without_eur: number }): n
   return (Math.round(cost.without_eur * 100) - Math.round(cost.with_eur * 100)) / 100;
 }
 
-/** Battery savings per period; a period is complete only when every day is. */
+/** Battery savings per period; a period is complete only when every day is. ``today`` is the running day. */
 export function aggregateSavings(
   days: Record<string, Omit<DaySavings, "discharged_kwh"> | null>,
   period: Period,
+  today = "",
 ): Map<string, PeriodSavings> {
   const out = new Map<string, PeriodSavings>();
   const counts = new Map<string, number>();
@@ -295,8 +296,8 @@ export function aggregateSavings(
   for (const [key, b] of out) {
     if (period === "total") {
       // Shown with its start date, so only gaps after that date count as missing.
-      b.complete = withoutGaps(days, b.first, (s) => s.complete);
-      if (b.cost) b.cost.complete = withoutGaps(days, b.cost.first, (s) => s.cost_with_eur != null && !!s.cost_complete);
+      b.complete = withoutGaps(days, b.first, today, (s) => s.complete);
+      if (b.cost) b.cost.complete = withoutGaps(days, b.cost.first, today, (s) => s.cost_with_eur != null && !!s.cost_complete);
       continue;
     }
     const length = daysInPeriod(key, period);
@@ -309,10 +310,15 @@ export function aggregateSavings(
   return out;
 }
 
-/** True when every day between ``first`` and the last day is ok; those two are never whole days. */
-function withoutGaps<T>(days: Record<string, T | null>, first: string, ok: (s: T) => boolean): boolean {
+/**
+ * True when every day after ``first`` is ok, up to yesterday. The first day and the running
+ * day are never whole days. Without ``today`` the last recorded day is checked as well.
+ */
+function withoutGaps<T>(days: Record<string, T | null>, first: string, today: string, ok: (s: T) => boolean): boolean {
+  const noon = (day: string): number => Date.parse(`${day}T12:00:00Z`);
   const last = Object.keys(days).filter((d) => days[d]).sort().pop() ?? first;
-  for (let t = Date.parse(`${first}T12:00:00Z`) + 86400000; t < Date.parse(`${last}T12:00:00Z`); t += 86400000) {
+  const end = today ? noon(today) : noon(last) + 86400000;
+  for (let t = noon(first) + 86400000; t < end; t += 86400000) {
     const s = days[new Date(t).toISOString().slice(0, 10)];
     if (!s || !ok(s)) return false;
   }

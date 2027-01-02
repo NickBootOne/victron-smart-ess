@@ -52,8 +52,9 @@ as above, added up as plain cash flow (import cost minus feed-in revenue).
 - The table lists the periods, with the electricity cost without and with the battery.
   *Paid less* is the difference between those two; a negative amount means the battery made
   it more expensive. Tap a row to see its details above the table.
-- **Total** adds up every recorded day and shows since when. The savings and the cost
-  comparison can have a different start date, because the comparison was added later.
+- **Total** adds up every recorded day and shows since when. The meter
+  readings, the savings and the cost comparison can each have their own start date,
+  because they were not added at the same time.
 - Daily records are kept for 800 days. After that the oldest days are dropped, and the
   start date of the total moves along.
 
