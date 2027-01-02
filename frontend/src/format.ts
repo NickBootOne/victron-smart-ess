@@ -225,7 +225,7 @@ export function yFor(value: number, scale: ChartScale, height: number): number {
   return height - ((value - scale.min) / (scale.max - scale.min)) * height;
 }
 
-export type Period = "day" | "week" | "month" | "year";
+export type Period = "day" | "week" | "month" | "year" | "total";
 
 /** Aggregate the daily history records into periods (keys sorted ascending). */
 export function aggregateHistory(
@@ -252,13 +252,21 @@ export interface PeriodSavings {
   net_eur: number;
   complete: boolean;
   /** Cost over the compared days, null when none; partial: some tracked days are missing. */
-  cost: { with_eur: number; without_eur: number; complete: boolean; partial: boolean } | null;
+  cost: { with_eur: number; without_eur: number; complete: boolean; partial: boolean; first: string } | null;
+  /** First day with savings data. */
+  first: string;
 }
 
-/** Battery savings per period; a period is complete only when every day is. */
+/** Euros the battery lowered the electricity cost, from the amounts as they are shown. */
+export function costLowerEur(cost: { with_eur: number; without_eur: number }): number {
+  return (Math.round(cost.without_eur * 100) - Math.round(cost.with_eur * 100)) / 100;
+}
+
+/** Battery savings per period; a period is complete only when every day is. ``today`` is the running day. */
 export function aggregateSavings(
   days: Record<string, Omit<DaySavings, "discharged_kwh"> | null>,
   period: Period,
+  today = "",
 ): Map<string, PeriodSavings> {
   const out = new Map<string, PeriodSavings>();
   const counts = new Map<string, number>();
@@ -266,14 +274,16 @@ export function aggregateSavings(
   for (const [day, s] of Object.entries(days)) {
     if (!s) continue;
     const key = periodKey(day, period);
-    const b = out.get(key) ?? { key, trading_eur: 0, self_use_eur: 0, wear_eur: 0, net_eur: 0, complete: true, cost: null };
+    const b = out.get(key) ?? { key, trading_eur: 0, self_use_eur: 0, wear_eur: 0, net_eur: 0, complete: true, cost: null, first: day };
+    if (day < b.first) b.first = day;
     b.trading_eur += s.trading_eur;
     b.self_use_eur += s.self_use_eur;
     b.wear_eur += s.wear_eur;
     b.net_eur += s.net_eur;
     b.complete = b.complete && s.complete;
     if (s.cost_with_eur != null && s.cost_without_eur != null) {
-      b.cost ??= { with_eur: 0, without_eur: 0, complete: true, partial: false };
+      b.cost ??= { with_eur: 0, without_eur: 0, complete: true, partial: false, first: day };
+      if (day < b.cost.first) b.cost.first = day;
       b.cost.with_eur += s.cost_with_eur;
       b.cost.without_eur += s.cost_without_eur;
       b.cost.complete = b.cost.complete && !!s.cost_complete;
@@ -284,14 +294,35 @@ export function aggregateSavings(
   }
   // A period is complete only when every calendar day in it has savings data.
   for (const [key, b] of out) {
-    const days = daysInPeriod(key, period);
-    b.complete = b.complete && (counts.get(key) ?? 0) >= days;
+    if (period === "total") {
+      // Shown with its start date, so only gaps after that date count as missing.
+      b.complete = withoutGaps(days, b.first, today, (s) => s.complete);
+      if (b.cost) b.cost.complete = withoutGaps(days, b.cost.first, today, (s) => s.cost_with_eur != null && !!s.cost_complete);
+      continue;
+    }
+    const length = daysInPeriod(key, period);
+    b.complete = b.complete && (counts.get(key) ?? 0) >= length;
     if (b.cost) {
-      b.cost.complete = b.cost.complete && (compared.get(key) ?? 0) >= days;
+      b.cost.complete = b.cost.complete && (compared.get(key) ?? 0) >= length;
       b.cost.partial = (compared.get(key) ?? 0) < (counts.get(key) ?? 0);
     }
   }
   return out;
+}
+
+/**
+ * True when every day after ``first`` is ok, up to yesterday. The first day and the running
+ * day are never whole days. Without ``today`` the last recorded day is checked as well.
+ */
+function withoutGaps<T>(days: Record<string, T | null>, first: string, today: string, ok: (s: T) => boolean): boolean {
+  const noon = (day: string): number => Date.parse(`${day}T12:00:00Z`);
+  const last = Object.keys(days).filter((d) => days[d]).sort().pop() ?? first;
+  const end = today ? noon(today) : noon(last) + 86400000;
+  for (let t = noon(first) + 86400000; t < end; t += 86400000) {
+    const s = days[new Date(t).toISOString().slice(0, 10)];
+    if (!s || !ok(s)) return false;
+  }
+  return true;
 }
 
 /** Number of calendar days in a period key (day, ISO week, month or year). */
@@ -304,6 +335,7 @@ export function daysInPeriod(key: string, period: Period): number {
 }
 
 export function periodKey(day: string, period: Period): string {
+  if (period === "total") return "total";
   if (period === "day") return day;
   if (period === "month") return day.slice(0, 7);
   if (period === "year") return day.slice(0, 4);

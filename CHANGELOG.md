@@ -4,6 +4,19 @@ All notable changes. Versions use CalVer `YYYY.MM.RR` (see `CLAUDE.md`).
 Each section is rendered into the GitHub release notes that Home Assistant shows in the
 update dialog (`scripts/release_notes.py`). Keep the structure below.
 
+## 2027.01.01
+### Summary
+EN: The History tab now shows what the battery saved in total and lets you look back at every period.
+NL: Het tabblad Historie toont nu wat de accu in totaal opleverde en laat je elke periode terugkijken.
+### Highlights
+- 💶 A new *Total* button adds up everything since recording started, with the start date
+- 📅 The table shows the electricity cost with and without the battery for every day, week, month or year
+- 👆 Tap a row to see all details of that period
+### Added
+- *Show more* below the table, to go back further than the last 14 periods.
+### Changed
+- The money columns are now first in the table, so you see them on a phone without scrolling far.
+
 ## 2026.12.27
 ### Summary
 EN: *Charge until completely full* now also waits for cheaper hours after midnight.

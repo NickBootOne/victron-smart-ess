@@ -1,6 +1,6 @@
 # Battery savings
 
-The History tab shows what the battery saves per day, week, month and year. These are
+The History tab shows what the battery saves per day, week, month and year, and in total. These are
 **calculated** figures, not measured ones. The calculation lives in
 `engine/savings.py` and has worked examples in `tests/test_savings.py`.
 
@@ -46,6 +46,17 @@ as above, added up as plain cash flow (import cost minus feed-in revenue).
   energy meters at the top of the tab.
 - Recorded from version 2026.12.21. A period that also has older days only compares the
   days that have it, and says so.
+
+### Looking back
+
+- The table lists the periods, with the electricity cost without and with the battery.
+  *Paid less* is the difference between those two; a negative amount means the battery made
+  it more expensive. Tap a row to see its details above the table.
+- **Total** adds up every recorded day and shows since when. The meter
+  readings, the savings and the cost comparison can each have their own start date,
+  because they were not added at the same time.
+- Daily records are kept for 800 days. After that the oldest days are dropped, and the
+  start date of the total moves along.
 
 ## Limits
 

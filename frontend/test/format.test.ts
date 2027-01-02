@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregateHistory, aggregateSavings, reviewSlots, localDate, periodKey, priceScale, slotCategory, slotKey, yFor, floorText, limitRows } from "../src/format";
+import { aggregateHistory, aggregateSavings, costLowerEur, reviewSlots, localDate, periodKey, priceScale, slotCategory, slotKey, yFor, floorText, limitRows } from "../src/format";
 import { STRINGS, CODES } from "../src/localize";
 import { SETTINGS, changePayload } from "../src/settings-schema";
 import type { PlanSlot } from "../src/types";
@@ -143,9 +143,47 @@ describe("aggregateSavings", () => {
     const cost = (without: number, withBattery: number) => ({ ...day(1), cost_without_eur: without, cost_with_eur: withBattery, cost_complete: true });
     const old = { ...day(1), cost_without_eur: null, cost_with_eur: null, cost_complete: false };
     const out = aggregateSavings({ "2026-12-01": old, "2026-12-02": cost(5, 3), "2026-12-03": cost(4, 4.5), "2026-11-30": day(1) }, "month");
-    expect(out.get("2026-12")?.cost).toEqual({ without_eur: 9, with_eur: 7.5, complete: false, partial: true });
+    expect(out.get("2026-12")?.cost).toEqual({ without_eur: 9, with_eur: 7.5, complete: false, partial: true, first: "2026-12-02" });
     expect(out.get("2026-11")?.cost).toBeNull();
     expect(aggregateSavings({ "2026-12-02": cost(5, 3) }, "day").get("2026-12-02")?.cost?.complete).toBe(true);
+  });
+});
+
+describe("total over all days", () => {
+  const day = (without: number | null, withBattery: number | null, complete = true) => ({
+    trading_eur: 0, self_use_eur: 1, wear_eur: 0, net_eur: 1, complete,
+    cost_without_eur: without, cost_with_eur: withBattery, cost_complete: without !== null && complete,
+  });
+
+  it("adds every year together and knows the start dates", () => {
+    const days = { "2026-12-30": day(null, null, false), "2026-12-31": day(5, 3, false), "2027-01-01": day(4, 4.5), "2027-01-02": day(1, 0.5, false) };
+    const out = aggregateSavings(days, "total", "2027-01-02");
+    expect([...out.keys()]).toEqual(["total"]);
+    expect(out.get("total")).toMatchObject({ net_eur: 4, first: "2026-12-30" });
+    // The first and the running day are never whole days; that is not a gap.
+    expect(out.get("total")?.cost).toEqual({ without_eur: 10, with_eur: 8, complete: true, partial: false, first: "2026-12-31" });
+    expect(aggregateHistory({ "2026-12-31": { a: 1 }, "2027-01-01": { a: 2 } }, "total")).toEqual([{ key: "total", values: { a: 3 } }]);
+  });
+
+  it("reports a gap between the first and the last day", () => {
+    const missing = aggregateSavings({ "2026-12-31": day(5, 3), "2027-01-02": day(1, 1) }, "total").get("total");
+    expect(missing).toMatchObject({ complete: false, cost: { complete: false } });
+    const partly = aggregateSavings({ "2026-12-31": day(5, 3), "2027-01-01": day(2, 1, false), "2027-01-02": day(1, 1) }, "total").get("total");
+    expect(partly).toMatchObject({ complete: false, cost: { complete: false } });
+  });
+
+  it("only leaves out the running day, not an incomplete last day", () => {
+    const days = { "2026-12-31": day(5, 3), "2027-01-01": day(2, 1, false) };
+    const total = (today: string) => aggregateSavings(days, "total", today).get("total");
+    expect(total("2027-01-01")).toMatchObject({ complete: true, cost: { complete: true } });
+    expect(total("2027-01-02")).toMatchObject({ complete: false, cost: { complete: false } });
+    // Nothing recorded since: the days until today are a gap too.
+    expect(aggregateSavings({ "2026-12-31": day(5, 3) }, "total", "2027-01-02").get("total")?.complete).toBe(false);
+  });
+
+  it("shows a difference that matches the rounded amounts", () => {
+    expect(costLowerEur({ without_eur: 1.234, with_eur: 0.235 })).toBe(0.99);
+    expect(costLowerEur({ without_eur: 1, with_eur: 1.5 })).toBe(-0.5);
   });
 });
 
